@@ -54,3 +54,7 @@ saae.gw.tip.nokeep=§7No stock kept in ME
 saae.gw.tip.how=-/+ one bucket, with Shift ten
 saae.gw.empty=Place the gateway against a Chemical Plant.item.siliconageae2.token.name=Gateway Order
 saae.token.tip=§7Internal: the ME Factory Gateway takes one per bucket ordered. The network always has them; one taken out is useless - put it back.
+saae.nei.pattern.title=Fluid Pattern
+saae.nei.pattern.how=No crafting-table recipe: the pattern is written in the Fluid Pattern Encoder from an AE2 blank pattern.
+saae.nei.pattern.steps=Put in a blank pattern, pick the machine, the recipe and the multiplier, then press Encode.
+saae.nei.pattern.wipe=§8Sneak + right-click in the air wipes it back to a blank pattern.
