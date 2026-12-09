@@ -16,11 +16,13 @@
 - **Кодировщик шаблонов с жидкостями** — выбираете машину Silicon Age и её рецепт, множитель (до ×16) — шаблон пишется сам. Инструменты (алмазная проволока, фотошаблон…) в шаблон не входят: они остаются в машине.
 - **Улучшенный МЭ-интерфейс шаблонов** — по заданию AE2 берёт газы и жидкости из жидкостного хранилища (Extra Cells 2) и отдаёт соседней машине вместе с предметами. Не хватает жидкости — задание ждёт, а в окне видно, чего нет.
 
-Готовые предметы возвращаются в сеть как обычно — трубами в МЭ-интерфейс или шиной импорта.
+Улучшенный МЭ-интерфейс сам забирает результаты своих заданий из машины.
+
+**МЭ-шлюз завода.** Поставьте его рядом с заводом и подключите к МЭ-сети. У обычного завода переработки положите образцы разрешённых руд в ячейки шлюза. ПКМ убирает образец. При пустом списке подвоз руды не работает, а готовое по-прежнему выгружается в МЭ. Улучшенный завод переработки и заводы электроники принимают МЭ-заказы на свои фиксированные изделия. Химические заводы по-прежнему принимают заказы на жидкости. Для жидкостей и сетевого подвоза жидких реагентов нужен Extra Cells 2.
 
 **Нужно:** Silicon Age, Applied Energistics 2 rv3-beta-6, для хранения жидкостей — Extra Cells 2.
 
-> ⚠️ **Альфа-версия 0.1.0.** Ещё не обкатана в игре.
+> ⚠️ **Альфа-версия 0.1.0.**
 
 ## English
 
@@ -31,6 +33,8 @@ An addon to [Silicon Age](https://github.com/cani2223322-ux/SiliconAge) for Mine
 - **Improved ME Pattern Interface** — on an AE2 job it takes the gases and fluids from the fluid storage (Extra Cells 2) and hands them to the machine next to it with the items. While a fluid is short the job waits, and the screen shows what is missing.
 
 **Requires:** Silicon Age, Applied Energistics 2 rv3-beta-6, Extra Cells 2 for fluid storage.
+
+**ME Factory Gateway.** Place it next to a plant and connect it to ME. On the ordinary ore processing plant, put ore samples into the gateway's filter slots to allow them; right-click to clear a slot. An empty list stops ore deliveries, while outputs still enter ME. The improved ore processing plant and both electronics plants offer ME orders for their fixed products. The chemical plants still take fluid orders. Extra Cells 2 is required for fluid storage and feeding fluids from ME.
 
 ## License
 

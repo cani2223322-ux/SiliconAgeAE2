@@ -69,6 +69,37 @@ public final class SelfTestSAAE {
                 && back != null && back.isFactory() && ox.getName().equals(back.factoryFluid())
                 && det.equals(com.saae.tile.TileFactoryGatewaySA.lineOption(ox)),
                 "a plant line's crafting option: an order token in, a bucket of drops out, read back as a factory line");
+        com.sc.tileentity.TileEntityFactorySC orePlant = new com.sc.tileentity.TileEntityFactorySC();
+        com.sc.tileentity.TileEntityFactoryAdvSC metals = new com.sc.tileentity.TileEntityFactoryAdvSC();
+        com.sc.tileentity.TileEntityFactoryElecSC electronics = new com.sc.tileentity.TileEntityFactoryElecSC();
+        com.sc.tileentity.TileEntityFactoryElecAdvSC advancedElectronics = new com.sc.tileentity.TileEntityFactoryElecAdvSC();
+        ItemStack die = electronics.meLineItem(0);
+        com.saae.pattern.FluidPatternDetails item = com.saae.tile.TileFactoryGatewaySA.itemOption(die);
+        FluidPatternData itemData = FluidPatternData.read(item.getPattern());
+        check(orePlant.meLines() == 0 && metals.meLines() == 4 && electronics.meLines() == 1 && advancedElectronics.meLines() == 6
+                        && itemData.isFactoryItem() && itemData.factoryFluid() == null && itemData.outputs.get(0).isItemEqual(die)
+                        && item.getOutputs()[0].getStackSize() == 1 && com.saae.item.ItemFluidDropSA.isToken(item.getInputs()[0].getItemStack()),
+                "fixed plants expose item recipes; the ordinary ore plant exposes no ME order");
+        int output = com.sc.tileentity.TileEntityFactorySC.FIRST_OUT;
+        ItemStack outputDies = die.copy();
+        outputDies.stackSize = 12;
+        electronics.setInventorySlotContents(output, outputDies);
+        boolean quote = electronics.meTake(0, 7, false) == 7 && electronics.meStock(0) == 12;
+        check(quote && electronics.meTake(0, 7, true) == 7 && electronics.meStock(0) == 5,
+                "item line lookup, simulation, and extraction use the real output slots");
+        com.saae.tile.TileFactoryGatewaySA oreGateway = new com.saae.tile.TileFactoryGatewaySA();
+        ItemStack ore = new ItemStack(net.minecraft.init.Blocks.iron_ore, 20);
+        oreGateway.setOreExample(0, ore);
+        oreGateway.setOreExample(1, new ItemStack(Items.stick));
+        net.minecraft.nbt.NBTTagCompound oreNbt = new net.minecraft.nbt.NBTTagCompound();
+        oreGateway.writeToNBT(oreNbt);
+        com.saae.tile.TileFactoryGatewaySA restored = new com.saae.tile.TileFactoryGatewaySA();
+        restored.readFromNBT(oreNbt);
+        ItemStack sample = restored.oreExample(0);
+        restored.setOreExample(0, null);
+        check(sample != null && sample.isItemEqual(ore) && sample.stackSize == 1 && ore.stackSize == 20
+                        && restored.oreExample(1) == null && restored.oreExample(0) == null,
+                "ore filter stores only ore samples, preserves the real stack, survives NBT and can be cleared");
         com.saae.tile.TileFactoryGatewaySA g = new com.saae.tile.TileFactoryGatewaySA();
         g.changeKeep(2, 10);
         g.changeKeep(2, -3);

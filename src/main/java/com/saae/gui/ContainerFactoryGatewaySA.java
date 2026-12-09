@@ -6,6 +6,8 @@ import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.inventory.Container;
+import net.minecraft.inventory.InventoryBasic;
+import net.minecraft.inventory.Slot;
 import net.minecraft.inventory.ICrafting;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
@@ -21,8 +23,12 @@ public class ContainerFactoryGatewaySA extends Container {
     public static final int W = 340, H = 240;
     public static final int BTN_MODE = 0, BTN_FEED = 1, BTN_LINE = 2, BTN_LINE10 = 70, BTN_BYPRODUCTS = 60, LINES_UI = 28;
     /** The ints: online, the plant's block id and meta, mode, feed, lines; then per line PER of them. */
-    static final int HEAD = 6, PER = 5;
-    static final int L_FLUID = 0, L_PLANT = 1, L_ORDER = 2, L_ME = 3, L_KEEP = 4;
+    static final int HEAD = 7, PER = 7;
+    static final int L_FLUID = 0, L_PLANT = 1, L_ORDER = 2, L_ME = 3, L_KEEP = 4, L_ITEM = 5, L_META = 6;
+
+    static final int ORE_X = 89, ORE_Y = 102, INV_X = 89, INV_Y = 151;
+    private static final int ORES = TileFactoryGatewaySA.ORE_FILTER_SLOTS;
+    private final InventoryBasic oreView = new InventoryBasic("oreFilter", false, ORES);
 
     public final TileFactoryGatewaySA tile;
     private final int[] sent = new int[HEAD + LINES_UI * PER];
@@ -32,7 +38,44 @@ public class ContainerFactoryGatewaySA extends Container {
 
     public ContainerFactoryGatewaySA(InventoryPlayer inv, TileFactoryGatewaySA tile) {
         this.tile = tile;
+        for (int i = 0; i < ORES; i++) {
+            addSlotToContainer(new Slot(oreView, i, ORE_X + i * 18, ORE_Y) {
+                @Override
+                public boolean isItemValid(ItemStack stack) {
+                    return false;
+                }
+
+                @Override
+                public boolean canTakeStack(EntityPlayer player) {
+                    return false;
+                }
+
+                @Override
+                public boolean func_111238_b() {
+                    return oreControls();
+                }
+            });
+        }
+        for (int i = 0; i < 27; i++) {
+            addSlotToContainer(playerSlot(inv, i + 9, INV_X + i % 9 * 18, INV_Y + i / 9 * 18));
+        }
+        for (int i = 0; i < 9; i++) {
+            addSlotToContainer(playerSlot(inv, i, INV_X + i * 18, INV_Y + 58));
+        }
         java.util.Arrays.fill(sent, Integer.MIN_VALUE);
+    }
+
+    private Slot playerSlot(InventoryPlayer inv, int index, int x, int y) {
+        return new Slot(inv, index, x, y) {
+            @Override
+            public boolean func_111238_b() {
+                return oreControls();
+            }
+        };
+    }
+
+    private boolean oreControls() {
+        return tile.getWorldObj().isRemote ? oreMode() : tile.oreMode();
     }
 
     @Override
@@ -51,12 +94,16 @@ public class ContainerFactoryGatewaySA extends Container {
         v[4] = (!tile.feed ? 0 : tile.feedOre ? 2 : 1) | (tile.byproducts ? 4 : 0);
         int n = Math.min(LINES_UI, tile.lines());
         v[5] = n;
+        v[6] = tile.oreMode() ? 1 : tile.itemLines() ? 2 : 0;
         for (int l = 0; l < n; l++) {
             int b = HEAD + l * PER;
             v[b + L_FLUID] = tile.plant().meLineFluid(l) == null ? -1 : FluidRegistry.getFluidID(tile.plant().meLineFluid(l));
             v[b + L_PLANT] = tile.plant().meStock(l);
             v[b + L_ORDER] = tile.order(l);
             v[b + L_ME] = tile.meHas[l];
+            ItemStack item = tile.lineItem(l);
+            v[b + L_ITEM] = item == null ? 0 : net.minecraft.item.Item.getIdFromItem(item.getItem());
+            v[b + L_META] = item == null ? 0 : item.getItemDamage();
             v[b + L_KEEP] = tile.keep(l);
         }
         return v;
@@ -64,6 +111,12 @@ public class ContainerFactoryGatewaySA extends Container {
 
     @Override
     public void detectAndSendChanges() {
+        for (int i = 0; i < ORES; i++) {
+            ItemStack example = tile.oreExample(i);
+            if (!ItemStack.areItemStacksEqual(example, oreView.getStackInSlot(i))) {
+                oreView.setInventorySlotContents(i, example);
+            }
+        }
         super.detectAndSendChanges();
         int[] v = now();
         for (int i = 0; i < v.length; i++) {
@@ -95,6 +148,14 @@ public class ContainerFactoryGatewaySA extends Container {
         return Math.min(LINES_UI, got[5]);
     }
 
+    public boolean oreMode() {
+        return got[6] == 1;
+    }
+
+    public boolean itemLines() {
+        return got[6] == 2;
+    }
+
     public boolean online() {
         return got[0] != 0;
     }
@@ -123,6 +184,9 @@ public class ContainerFactoryGatewaySA extends Container {
 
     @Override
     public boolean enchantItem(EntityPlayer p, int id) {
+        if (tile.oreMode() && id != BTN_FEED) {
+            return false;
+        }
         if (id == BTN_MODE) {
             tile.toggleMode();
         } else if (id == BTN_FEED) {
@@ -140,7 +204,32 @@ public class ContainerFactoryGatewaySA extends Container {
     }
 
     @Override
+    public ItemStack slotClick(int slot, int button, int mode, EntityPlayer player) {
+        if (slot >= 0 && !oreControls()) {
+            return null;
+        }
+        if (slot >= 0 && slot < ORES) {
+            if (mode == 0 && !tile.getWorldObj().isRemote) {
+                tile.setOreExample(slot, button == 1 ? null : player.inventory.getItemStack());
+            }
+            return null;
+        }
+        return super.slotClick(slot, button, mode, player);
+    }
+
+    @Override
     public ItemStack transferStackInSlot(EntityPlayer p, int index) {
+        if (oreControls() && !tile.getWorldObj().isRemote && index >= ORES && index < inventorySlots.size()) {
+            ItemStack stack = ((Slot) inventorySlots.get(index)).getStack();
+            if (stack != null) {
+                for (int i = 0; i < ORES; i++) {
+                    if (tile.oreExample(i) == null) {
+                        tile.setOreExample(i, stack);
+                        break;
+                    }
+                }
+            }
+        }
         return null;
     }
 }

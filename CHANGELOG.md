@@ -6,6 +6,7 @@ Changes not yet released collect under "Unreleased"; at the next release it beco
 ## Не выпущено / Unreleased — готовится 0.1.0-alpha
 
 ### Русский
+- МЭ-шлюз поддерживает все заводы. У обычного завода переработки есть список образцов для подвоза руд и выгрузка готового в МЭ. Улучшенный завод переработки и оба завода электроники принимают заказы и держат запас фиксированных изделий в штуках.
 - МЭ-шлюз завода: кнопка «Сырьё: пыль / руда / выкл» — что подвозить первым (пыль или дроблёную руду); если выбранного нет в сети, подвозится другое. Кнопка «Побочные» — всё, что копится на заводе по выключенным линиям (например, кислород при заказе аргона), уходит в жидкостное хранилище МЭ. Длинные подсказки блоков, шаблонов и капель переносятся на строки и не выходят за экран.
 - Первая версия аддона: Шаблон с жидкостями, Кодировщик шаблонов с жидкостями (рецепты машин Silicon Age, множитель до ×16, инструменты остаются в машине) и Улучшенный МЭ-интерфейс шаблонов (газы и жидкости в точном количестве из жидкостного хранилища Extra Cells, задание ждёт, пока жидкости не хватает).
 - Брак в машинах больше не вешает задание AE2: если прогон вышел браком, интерфейс сам берёт из сети ингредиенты одного прогона (предметы и газы) и отправляет их снова. Пока их нет — в окне «Брак: жду ингредиенты на повтор». Нужна версия Silicon Age с счётчиком прогонов машины.
@@ -17,6 +18,7 @@ Changes not yet released collect under "Unreleased"; at the next release it beco
 - Страница NEI «Шаблон с жидкостями»: как его сделать в кодировщике.
 
 ### English
+- The ME Factory Gateway supports all plants. The ordinary ore plant uses ore samples to select deliveries and exports its outputs to ME. The improved ore plant and both electronics plants expose their fixed products as item orders and stock targets.
 - ME Factory Gateway: a «Feed: dust / ore / off» button - which goes first, the dust or the crushed ore; when the network has none of it, the other. A «By-products» button - whatever piles up in the plant for the lines that are off (say, oxygen while argon is ordered) goes into the ME fluid storage. Long tooltips of the blocks, patterns and drops are wrapped and stay on the screen.
 - The addon's first version: the Fluid Pattern, the Fluid Pattern Encoder (Silicon Age machine recipes, a multiplier up to x16, tools stay in the machine) and the Improved ME Pattern Interface (gases and fluids in exact amounts from Extra Cells' fluid storage; a job waits while a fluid is short).
 - A defect in a machine no longer hangs the AE2 job: when a run comes out as scrap, the interface takes one run's ingredients (items and gases) from the network and sends them again. While they are missing the screen says "Defect: waiting for ingredients to re-send". Needs a Silicon Age build with the machine's run counter.

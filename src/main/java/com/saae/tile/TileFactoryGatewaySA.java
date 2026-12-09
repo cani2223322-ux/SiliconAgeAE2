@@ -1,6 +1,7 @@
 package com.saae.tile;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
@@ -45,6 +46,7 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.Fluid;
@@ -52,13 +54,9 @@ import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
 
 /**
- * The ME Factory Gateway (2026-12-09): stands against any block of a Silicon Age plant (FactoryMeSC - the Chemical Plants for now) and
- * a cable. It gives AE2 a crafting option for each of the plant's lines - a bucket of drops of its product (no patterns to write): an
- * order takes the product out of the plant as it comes and hands AE2 the drops; the drops AE2 gives back to storage turn into the fluid
- * in the ME fluid storage (Extra Cells) - this block is a storage handler for drops. «Запас»: keeps N buckets of a line's product in
- * the ME fluid storage. «Подвоз сырья»: tops the plant's store up from the network (a stack of each material, water). Mode «Обычная
- * работа» leaves the plant's switches alone; «Только задания МЭ» runs only the lines with an order or a stock to make, and gives the
- * switches back once the network is gone or the mode is changed. Without a network the plant works as before.
+ * Links a Silicon Age plant to AE2. Fixed lines advertise orders and keep a stock of items or fluids in ME.
+ * Fluid orders use drops which become fluid again in storage. The ordinary ore plant takes selected ores
+ * and exports its actual outputs. The gateway restores line switches when it is disconnected.
  */
 public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICraftingProvider, ICellContainer {
 
@@ -75,6 +73,11 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     static final double IDLE_POWER = 4.0;
     public static final int LINES_MAX = 32;
 
+    public static final int ORE_FILTER_SLOTS = 9;
+    private static final int ORE_BUFFER = 16, MAX_ITEM_ORDER = 4096;
+    private final ItemStack[] oreFilter = new ItemStack[ORE_FILTER_SLOTS];
+    private int nextOre;
+
     private IGridNode node;
     private NBTTagCompound nodeTag;
     private int ownerId = -1;
@@ -82,7 +85,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     private boolean patternsChanged = true;
     private String plantKey = "";
 
-    /** Per line: mB still to hand AE2, buckets to keep in the ME. */
+    /** Pending result and requested stock: pieces for items, mB and buckets respectively for fluids. */
     final int[] order = new int[LINES_MAX], keep = new int[LINES_MAX];
     /** The plant's switches before «Только задания МЭ» (bit per line), -1: not taken over. */
     private long saved = -1;
@@ -139,6 +142,37 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         return plant == null ? 0 : Math.min(LINES_MAX, plant.meLines());
     }
 
+    public boolean oreMode() {
+        return plant instanceof TileEntityFactorySC && lines() == 0;
+    }
+
+    public ItemStack oreExample(int slot) {
+        return oreFilter[slot] == null ? null : oreFilter[slot].copy();
+    }
+
+    public void setOreExample(int slot, ItemStack sample) {
+        if (slot < 0 || slot >= oreFilter.length || sample != null && !TileEntityFactorySC.hasOrePrefix(sample, "ore")) {
+            return;
+        }
+        oreFilter[slot] = sample == null ? null : sample.copy();
+        if (oreFilter[slot] != null) {
+            oreFilter[slot].stackSize = 1;
+        }
+        markDirty();
+    }
+
+    public ItemStack lineItem(int line) {
+        try {
+            return plant.meLineItem(line);
+        } catch (NoSuchMethodError e) {
+            return null;  // older Silicon Age exposes only fluid lines
+        }
+    }
+
+    public boolean itemLines() {
+        return lines() > 0 && lineItem(0) != null;
+    }
+
     // ---- the tick ----
 
     @Override
@@ -163,10 +197,18 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         FactoryMeSC p = findPlant();
         String key = p == null ? "" : p.getClass().getName() + "@" + ((TileEntity) p).xCoord + "," + ((TileEntity) p).yCoord + ","
                 + ((TileEntity) p).zCoord;
-        if (!key.equals(plantKey)) {
-            giveBack();
+        if (p != plant || !key.equals(plantKey)) {
+            if (!key.isEmpty() && !plantKey.isEmpty() && !key.equals(plantKey)) {
+                giveBack();
+                Arrays.fill(order, 0);
+                Arrays.fill(keep, 0);
+            } else if (plant != null && plant != p) {
+                giveBack();
+            }
             plant = p;
-            plantKey = key;
+            if (!key.isEmpty()) {
+                plantKey = key;
+            }
             patternsChanged = true;
             markDirty();
         }
@@ -191,13 +233,24 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         IMEMonitor<IAEItemStack> items = sg.getItemInventory();
         IMEMonitor<IAEFluidStack> fluids = sg.getFluidInventory();
         MachineSource src = new MachineSource(this);
+        if (oreMode()) {
+            workOre((TileEntityFactorySC) plant, items, fluids, src);
+            return;
+        }
         IAEItemStack cachedTokens = items.getStorageList().findPrecise(tokens());
         if (cachedTokens == null || cachedTokens.getStackSize() < TOKENS / 2) {
             node.getGrid().postEvent(new MENetworkCellArrayUpdate());     // AE2's cached list counted our tokens down
         }
         int n = lines();
         long want = 0;
+        boolean itemLines = itemLines();
         for (int l = 0; l < n; l++) {
+            if (itemLines) {
+                if (workItemLine(l, items, src)) {
+                    want |= 1L << l;
+                }
+                continue;
+            }
             Fluid f = plant.meLineFluid(l);
             if (order[l] > 0) {                               // an order: drops for what the plant has
                 int got = plant.meTake(l, order[l], false);
@@ -224,6 +277,11 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
                 want |= 1L << l;
             }
         }
+        if (itemLines) {
+            for (int l = 0; l < n; l++) {
+                plant.meRequestLine(l, (want & 1L << l) != 0);
+            }
+        }
         if (mode == MODE_ME_ONLY) {
             releaseForced();
             if (saved < 0) {
@@ -237,7 +295,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
                 plant.meSetLineOn(l, (want >> l & 1) != 0);
             }
         } else {
-            giveBack();
+            restoreSaved();
             for (int l = 0; l < n; l++) {                     // the player's switches stay; a line with work is switched on
                 long bit = 1L << l;
                 if ((want & bit) != 0) {
@@ -253,7 +311,11 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
                 }
             }
         }
-        if (byproducts && fluids != null) {
+        if (itemLines) {
+            if (byproducts) {
+                exportItems((TileEntityFactorySC) plant, items, src, true);
+            }
+        } else if (byproducts && fluids != null) {
             for (int l = 0; l < n; l++) {                     // a line that is off yet its product piles up: made on the way
                 if (order[l] > 0 || plant.meLineOn(l)) {
                     continue;
@@ -267,9 +329,75 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
                 }
             }
         }
-        if (feed) {
+        if (feed && (!itemLines || mode != MODE_ME_ONLY || want != 0)) {
             feed(items, fluids, src);
         }
+    }
+
+    private boolean workItemLine(int line, IMEMonitor<IAEItemStack> items, MachineSource src) {
+        ItemStack product = lineItem(line);
+        if (order[line] > 0) {
+            int sent = putItems(items, product, plant.meTake(line, order[line], false), src);
+            if (sent > 0) {
+                plant.meTake(line, sent, true);
+                order[line] -= sent;
+                markDirty();
+            }
+        }
+        IAEItemStack stored = items.getStorageList().findPrecise(AEApi.instance().storage().createItemStack(product));
+        meHas[line] = stored == null ? 0 : (int) Math.min(Integer.MAX_VALUE, stored.getStackSize());
+        int missing = keep[line] - meHas[line];
+        if (order[line] == 0 && missing > 0) {
+            int sent = putItems(items, product, plant.meTake(line, missing, false), src);
+            plant.meTake(line, sent, true);
+            meHas[line] += sent;
+        }
+        return order[line] > 0 || keep[line] > meHas[line];
+    }
+
+    private static int putItems(IMEMonitor<IAEItemStack> items, ItemStack sample, int amount, MachineSource src) {
+        if (amount <= 0) {
+            return 0;
+        }
+        IAEItemStack stack = AEApi.instance().storage().createItemStack(sample).setStackSize(amount);
+        IAEItemStack left = items.injectItems(stack, Actionable.MODULATE, src);
+        return amount - (left == null ? 0 : (int) left.getStackSize());
+    }
+
+    private void exportItems(TileEntityFactorySC factory, IMEMonitor<IAEItemStack> items, MachineSource src, boolean protectLines) {
+        for (ItemStack product : factory.meOutputs()) {
+            if (product == null) {
+                continue;
+            }
+            int line = itemLineOf(product);
+            if (protectLines && line >= 0 && (order[line] > 0 || keep[line] > 0 || plant.meLineOn(line))) {
+                continue;
+            }
+            int sent = putItems(items, product, product.stackSize, src);
+            factory.meTakeOutput(product, sent, true);
+        }
+    }
+
+    private void workOre(TileEntityFactorySC factory, IMEMonitor<IAEItemStack> items, IMEMonitor<IAEFluidStack> fluids, MachineSource src) {
+        if (!factory.formed()) {
+            return;
+        }
+        exportItems(factory, items, src, false);
+        if (!feed || !factory.meWorking()) {
+            return;
+        }
+        for (int i = 0; i < ORE_FILTER_SLOTS; i++) {
+            ItemStack sample = oreExample((nextOre + i) % ORE_FILTER_SLOTS);
+            if (sample == null) {
+                continue;
+            }
+            sample.stackSize = sample.getMaxStackSize();
+            if (factory.meAcceptsOre(sample)) {
+                feedItem(items, src, sample, Math.min(ORE_BUFFER - factory.meInputStock(sample), factory.meInputRoom(sample)));
+            }
+        }
+        nextOre = (nextOre + 1) % ORE_FILTER_SLOTS;
+        feedFluids(factory, factory.meFeedFluids(), fluids, src);
     }
 
     /** By-products taken in one go, mB. */
@@ -283,12 +411,21 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     /** The plant's switches as they were before «Только задания МЭ». */
     private void giveBack() {
         releaseForced();
+        restoreSaved();
+        if (itemLines()) {
+            for (int l = 0; l < lines(); l++) {
+                plant.meRequestLine(l, false);
+            }
+        }
+    }
+
+    private void restoreSaved() {
         if (saved >= 0 && plant != null) {
             for (int l = 0; l < lines(); l++) {
                 plant.meSetLineOn(l, (saved >> l & 1) != 0);
             }
         }
-        if (saved >= 0) {
+        if (saved >= 0 && plant != null) {
             saved = -1;
             markDirty();
         }
@@ -315,14 +452,12 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
 
     /** The lines the gateway switched on itself go off again. */
     private void releaseForced() {
-        if (forced == 0) {
+        if (forced == 0 || plant == null) {
             return;
         }
-        if (plant != null) {
-            for (int l = 0; l < lines(); l++) {
-                if ((forced >> l & 1) != 0) {
-                    plant.meSetLineOn(l, false);
-                }
+        for (int l = 0; l < lines(); l++) {
+            if ((forced >> l & 1) != 0) {
+                plant.meSetLineOn(l, false);
             }
         }
         forced = 0;
@@ -340,26 +475,57 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
                 if (sample == null) {
                     continue;
                 }
-                sample.stackSize = need;
-                IAEItemStack got = items.extractItems(AEApi.instance().storage().createItemStack(sample), Actionable.MODULATE, src);
-                if (got != null && got.getStackSize() > 0) {
-                    ItemStack s = got.getItemStack();
-                    s.stackSize = (int) got.getStackSize();
-                    plant.meOffer(s);
-                    if (s.stackSize > 0) {
-                        items.injectItems(AEApi.instance().storage().createItemStack(s), Actionable.MODULATE, src);
+                if (itemLines()) {
+                    int line = itemLineOf(sample);
+                    if (line >= 0 && (order[line] > 0 || keep[line] > 0)) {
+                        continue;  // don't feed a product back while the network wants it
                     }
+                    need = Math.min(need, plant.meInputRoom(sample));
                 }
+                feedItem(items, src, sample, need);
             }
         }
-        if (fluids != null && plant instanceof TileEntityFactorySC) {
-            TileEntityFactorySC c = (TileEntityFactorySC) plant;
-            int room = c.fillInput(new FluidStack(FluidRegistry.WATER, 64000), false);
-            if (room > 0) {
-                IAEFluidStack got = fluids.extractItems(AEApi.instance().storage().createFluidStack(new FluidStack(FluidRegistry.WATER, room)),
-                        Actionable.MODULATE, src);
-                if (got != null && got.getStackSize() > 0) {
-                    c.fillInput(new FluidStack(FluidRegistry.WATER, (int) got.getStackSize()), true);
+        if (plant instanceof TileEntityFactorySC) {
+            TileEntityFactorySC factory = (TileEntityFactorySC) plant;
+            feedFluids(factory, itemLines() ? plant.meFeedFluids() : new Fluid[]{FluidRegistry.WATER}, fluids, src);
+        }
+    }
+
+    private void feedItem(IMEMonitor<IAEItemStack> items, MachineSource src, ItemStack sample, int need) {
+        if (need <= 0) {
+            return;
+        }
+        IAEItemStack request = AEApi.instance().storage().createItemStack(sample).setStackSize(need);
+        IAEItemStack got = items.extractItems(request, Actionable.MODULATE, src);
+        if (got != null && got.getStackSize() > 0) {
+            ItemStack toPlant = got.getItemStack();
+            toPlant.stackSize = (int) got.getStackSize();
+            plant.meOffer(toPlant);
+            if (toPlant.stackSize > 0) {
+                putItems(items, toPlant, toPlant.stackSize, src);
+            }
+        }
+    }
+
+    private void feedFluids(TileEntityFactorySC factory, Fluid[] inputs, IMEMonitor<IAEFluidStack> fluids, MachineSource src) {
+        if (fluids == null) {
+            return;
+        }
+        for (Fluid fluid : inputs) {
+            if (fluid == null) {
+                continue;
+            }
+            int room = factory.fillInput(new FluidStack(fluid, 64000), false);
+            if (room <= 0) {
+                continue;
+            }
+            IAEFluidStack got = fluids.extractItems(AEApi.instance().storage().createFluidStack(new FluidStack(fluid, room)),
+                    Actionable.MODULATE, src);
+            if (got != null && got.getStackSize() > 0) {
+                int amount = (int) got.getStackSize();
+                int used = factory.fillInput(new FluidStack(fluid, amount), true);
+                if (used < amount) {
+                    fluids.injectItems(AEApi.instance().storage().createFluidStack(new FluidStack(fluid, amount - used)), Actionable.MODULATE, src);
                 }
             }
         }
@@ -376,7 +542,10 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     }
 
     public void toggleFeed() {
-        if (feed && !feedOre) {                               // dust -> crushed ore -> off -> dust
+        if (oreMode() || itemLines()) {
+            feed = !feed;
+            feedOre = false;
+        } else if (feed && !feedOre) {                        // dust -> crushed ore -> off -> dust
             feedOre = true;
         } else if (feed) {
             feed = false;
@@ -416,13 +585,27 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         return new FluidPatternDetails(p, d);
     }
 
+    public static FluidPatternDetails itemOption(ItemStack item) {
+        if (item == null || ModSAAE.fluidPattern == null) {
+            return null;
+        }
+        ItemStack result = item.copy();
+        result.stackSize = 1;
+        FluidPatternData data = new FluidPatternData(Collections.singletonList(ItemFluidDropSA.token(1)),
+                Collections.<FluidStack>emptyList(), Collections.singletonList(result), FluidPatternData.FACTORY_ITEM);
+        ItemStack pattern = new ItemStack(ModSAAE.fluidPattern);
+        data.write(pattern);
+        return new FluidPatternDetails(pattern, data);
+    }
+
     @Override
     public void provideCrafting(ICraftingProviderHelper helper) {
         if (!online() || plant == null) {
             return;
         }
         for (int l = 0; l < lines(); l++) {
-            FluidPatternDetails d = lineOption(plant.meLineFluid(l));
+            ItemStack item = lineItem(l);
+            FluidPatternDetails d = item == null ? lineOption(plant.meLineFluid(l)) : itemOption(item);
             if (d != null) {
                 helper.addCraftingOption(this, d);
             }
@@ -439,13 +622,26 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         if (!(pattern instanceof FluidPatternDetails) || plant == null || !online()) {
             return false;
         }
-        int l = lineOf(((FluidPatternDetails) pattern).data.factoryFluid());
-        if (l < 0 || order[l] + BUCKET > MAX_ORDER) {
+        FluidPatternData data = ((FluidPatternDetails) pattern).data;
+        boolean item = data.isFactoryItem();
+        int l = item && data.outputs.size() == 1 ? itemLineOf(data.outputs.get(0)) : lineOf(data.factoryFluid());
+        int amount = item ? 1 : BUCKET;
+        if (l < 0 || order[l] > (item ? MAX_ITEM_ORDER : MAX_ORDER) - amount) {
             return false;
         }
-        order[l] += BUCKET;
+        order[l] += amount;
         markDirty();
         return true;
+    }
+
+    private int itemLineOf(ItemStack output) {
+        for (int l = 0; l < lines(); l++) {
+            ItemStack sample = lineItem(l);
+            if (sample != null && output.isItemEqual(sample) && ItemStack.areItemStackTagsEqual(output, sample)) {
+                return l;
+            }
+        }
+        return -1;
     }
 
     private int lineOf(String fluid) {
@@ -597,6 +793,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
 
     @Override
     public void onChunkUnload() {
+        giveBack();
         super.onChunkUnload();
         destroyNode();
     }
@@ -690,6 +887,16 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         byproducts = t.getBoolean("Byproducts");
         saved = t.hasKey("Saved") ? t.getLong("Saved") : -1;
         forced = t.getLong("Forced");
+        plantKey = t.getString("Plant");
+        Arrays.fill(oreFilter, null);
+        NBTTagList filter = t.getTagList("OreFilter", 10);
+        for (int i = 0; i < filter.tagCount(); i++) {
+            NBTTagCompound entry = filter.getCompoundTagAt(i);
+            int slot = entry.getByte("Slot");
+            if (slot >= 0 && slot < oreFilter.length) {
+                oreFilter[slot] = ItemStack.loadItemStackFromNBT(entry);
+            }
+        }
         int[] o = t.getIntArray("Order"), k = t.getIntArray("Keep");
         for (int i = 0; i < LINES_MAX; i++) {
             order[i] = i < o.length ? Math.max(0, o[i]) : 0;
@@ -715,6 +922,17 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             t.setLong("Saved", saved);
         }
         t.setLong("Forced", forced);
+        t.setString("Plant", plantKey);
+        NBTTagList filter = new NBTTagList();
+        for (int i = 0; i < oreFilter.length; i++) {
+            if (oreFilter[i] != null) {
+                NBTTagCompound entry = new NBTTagCompound();
+                oreFilter[i].writeToNBT(entry);
+                entry.setByte("Slot", (byte) i);
+                filter.appendTag(entry);
+            }
+        }
+        t.setTag("OreFilter", filter);
         t.setIntArray("Order", order.clone());
         t.setIntArray("Keep", keep.clone());
         t.setInteger("Owner", ownerId);
