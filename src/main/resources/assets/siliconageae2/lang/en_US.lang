@@ -24,3 +24,7 @@ saae.gui.tools=§6Tools - put them in the machine yourself:
 saae.gui.defect=§6Defect chance %s%% - the interface re-sends a defective run from the network's ingredients
 saae.gui.repeats=Defects: %s re-sent
 saae.gui.repeatwait=Defect: waiting for ingredients to re-send
+saae.gui.search.machine=Search machines
+saae.gui.search.recipe=Search recipes
+saae.gui.defect.short=Defect %s%% - re-sent by itself
+saae.gui.gauge.empty=Fluid to send: none

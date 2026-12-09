@@ -24,3 +24,7 @@ saae.gui.tools=§6Инструменты — положите в машину с
 saae.gui.defect=§6Шанс брака %s%% — бракованный прогон интерфейс повторит сам из ингредиентов сети
 saae.gui.repeats=Брак: повторено %s
 saae.gui.repeatwait=Брак: жду ингредиенты на повтор
+saae.gui.search.machine=Поиск машины
+saae.gui.search.recipe=Поиск рецепта
+saae.gui.defect.short=Брак %s%% — повторится сам
+saae.gui.gauge.empty=Жидкость к отправке: нет

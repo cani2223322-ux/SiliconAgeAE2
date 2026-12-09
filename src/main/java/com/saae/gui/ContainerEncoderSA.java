@@ -17,24 +17,31 @@ import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
 
 /**
- * The Fluid Pattern Encoder's screen: the machine (the core's machine types that have recipes for it), its
- * recipes (a scrolled list), how many times over, and Encode. The choice lives here on the server; buttons
- * come as enchantItem ids, the state goes back as progress-bar ints.
+ * The Fluid Pattern Encoder's screen: a list of machines on the left, the chosen machine's recipes in the middle
+ * (both searched and scrolled on the client), the pattern slots, the multiplier and Encode on the right. The choice
+ * lives here on the server. Buttons come as enchantItem ids - one byte, so a machine or recipe number is sent as two
+ * latch packets (high 5 bits, low 6 bits) and then the command; the state goes back as progress-bar ints.
  */
 public class ContainerEncoderSA extends Container {
 
-    public static final int W = 232, H = 230;
-    public static final int BLANK_X = 12, BLANK_Y = 30, OUT_X = 12, OUT_Y = 82;
-    public static final int LIST_X = 40, LIST_Y = 40, LIST_W = 166, ROW_H = 18, ROWS = 4;
-    public static final int INV_X = 36, INV_Y = 148, HOTBAR_Y = 206;
+    public static final int W = 420, H = 236;
+    /** The machine list (left) and the recipe list (middle): a search field above, rows below. */
+    public static final int MACH_X = 8, MACH_W = 110, REC_X = 124, REC_W = 128;
+    public static final int SEARCH_Y = 18, LIST_Y = 34, ROW_H = 18, ROWS = 11;
+    /** The right column. */
+    public static final int RIGHT_X = 258;
+    public static final int BLANK_X = RIGHT_X + 4, BLANK_Y = 36, OUT_X = RIGHT_X + 58, OUT_Y = 36;
+    public static final int PREVIEW_Y = 80;
+    public static final int INV_X = RIGHT_X, INV_Y = 154, HOTBAR_Y = 212;
 
-    public static final int BTN_PREV = 0, BTN_NEXT = 1, BTN_UP = 2, BTN_DOWN = 3, BTN_LESS = 4, BTN_MORE = 5, BTN_ENCODE = 6;
-    /** Picking the visible row k: BTN_ROW + k. */
-    public static final int BTN_ROW = 10;
+    public static final int BTN_LESS = 4, BTN_MORE = 5, BTN_ENCODE = 6, CMD_MACHINE = 7, CMD_RECIPE = 8;
+    /** Latches: BTN_HI + (n >> 6), then BTN_LO + (n & 63). */
+    public static final int BTN_HI = 32, BTN_LO = 64;
 
     public final TileEncoderSA tile;
-    public int machine, scroll, selected = -1, mult = 1;
-    private final int[] sent = {-2, -2, -2, -2};
+    public int machine, selected = -1, mult = 1;
+    private int latch;
+    private final int[] sent = {-2, -2, -2};
 
     public ContainerEncoderSA(InventoryPlayer inv, TileEncoderSA tile) {
         this.tile = tile;
@@ -77,27 +84,23 @@ public class ContainerEncoderSA extends Container {
 
     @Override
     public boolean enchantItem(EntityPlayer p, int id) {
-        int types = CoreRecipesSA.types().size();
-        int n = recipes().size();
-        if (id == BTN_PREV || id == BTN_NEXT) {
-            if (types > 0) {
-                machine = (machine + (id == BTN_NEXT ? 1 : types - 1)) % types;
+        if (id >= BTN_LO && id < BTN_LO + 64) {
+            latch = (latch & ~63) | (id - BTN_LO);
+        } else if (id >= BTN_HI && id < BTN_HI + 32) {
+            latch = (id - BTN_HI) << 6;
+        } else if (id == CMD_MACHINE) {
+            if (latch < CoreRecipesSA.types().size() && latch != machine) {
+                machine = latch;
+                selected = -1;
             }
-            scroll = 0;
-            selected = -1;
-        } else if (id == BTN_UP) {
-            scroll = Math.max(0, scroll - 1);
-        } else if (id == BTN_DOWN) {
-            scroll = Math.max(0, Math.min(n - ROWS, scroll + 1));
+        } else if (id == CMD_RECIPE) {
+            if (latch < recipes().size()) {
+                selected = latch;
+            }
         } else if (id == BTN_LESS) {
             mult = Math.max(1, mult - 1);
         } else if (id == BTN_MORE) {
             mult = Math.min(CoreRecipesSA.MAX_MULT, mult + 1);
-        } else if (id >= BTN_ROW && id < BTN_ROW + ROWS) {
-            int r = scroll + id - BTN_ROW;
-            if (r < n) {
-                selected = r;
-            }
         } else if (id == BTN_ENCODE) {
             encode();
         } else {
@@ -127,7 +130,7 @@ public class ContainerEncoderSA extends Container {
     @Override
     public void detectAndSendChanges() {
         super.detectAndSendChanges();
-        int[] now = {machine, scroll, selected, mult};
+        int[] now = {machine, selected, mult};
         for (int i = 0; i < now.length; i++) {
             if (now[i] != sent[i]) {
                 for (Object o : crafters) {
@@ -142,9 +145,8 @@ public class ContainerEncoderSA extends Container {
     public void updateProgressBar(int id, int v) {
         switch (id) {
             case 0: machine = v; break;
-            case 1: scroll = v; break;
-            case 2: selected = v; break;
-            case 3: mult = v; break;
+            case 1: selected = v; break;
+            case 2: mult = v; break;
             default: break;
         }
     }

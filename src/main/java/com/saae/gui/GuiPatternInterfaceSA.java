@@ -3,24 +3,28 @@ package com.saae.gui;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.saae.init.ModSAAE;
+import com.saae.tile.TilePatternInterfaceSA;
 import com.saae.util.LangSAAE;
-import com.sc.inventory.GuiBigSC;
-import com.sc.inventory.GuiHoloSC;
 
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.inventory.GuiContainer;
+import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.entity.player.InventoryPlayer;
+import net.minecraft.inventory.Slot;
+import net.minecraft.util.IIcon;
 import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
 
 import org.lwjgl.opengl.GL11;
 
-import com.saae.tile.TilePatternInterfaceSA;
-
-/** The Improved ME Pattern Interface's screen, drawn in the core's steel-and-holo style. */
+/**
+ * The Improved ME Pattern Interface's screen, AE2-style: 36 pattern slots (empty ones show a faint pattern), the
+ * status on a dark screen sunk into the panel and a gauge of the fluid still to go out to the machine.
+ */
 public class GuiPatternInterfaceSA extends GuiContainer {
 
-    static final int SCR_X = 74, SCR_Y = 22, SCR_W = 114, SCR_H = 62;
     private final ContainerPatternInterfaceSA c;
 
     public GuiPatternInterfaceSA(InventoryPlayer inv, TilePatternInterfaceSA tile) {
@@ -33,34 +37,89 @@ public class GuiPatternInterfaceSA extends GuiContainer {
     @Override
     protected void drawGuiContainerBackgroundLayer(float pt, int mx, int my) {
         int x = guiLeft, y = guiTop;
-        GuiBigSC.frame(x, y, xSize, ySize);
+        GuiStyleSA.panel(x, y, xSize, ySize);
         for (int i = 0; i < TilePatternInterfaceSA.PATTERN_SLOTS; i++) {
-            GuiBigSC.pocket(x + ContainerPatternInterfaceSA.PAT_X + (i % 3) * 18, y + ContainerPatternInterfaceSA.PAT_Y + (i / 3) * 18);
+            GuiStyleSA.slot(x + ContainerPatternInterfaceSA.PAT_X + (i % 9) * 18, y + ContainerPatternInterfaceSA.PAT_Y + (i / 9) * 18);
         }
+        ghosts(x, y);
         for (int r = 0; r < 3; r++) {
             for (int col = 0; col < 9; col++) {
-                GuiBigSC.pocket(x + ContainerPatternInterfaceSA.INV_X + col * 18, y + ContainerPatternInterfaceSA.INV_Y + r * 18);
+                GuiStyleSA.slot(x + ContainerPatternInterfaceSA.INV_X + col * 18, y + ContainerPatternInterfaceSA.INV_Y + r * 18);
             }
         }
         for (int col = 0; col < 9; col++) {
-            GuiBigSC.pocket(x + ContainerPatternInterfaceSA.INV_X + col * 18, y + ContainerPatternInterfaceSA.HOTBAR_Y);
+            GuiStyleSA.slot(x + ContainerPatternInterfaceSA.INV_X + col * 18, y + ContainerPatternInterfaceSA.HOTBAR_Y);
         }
-        GuiHoloSC.screen(x + SCR_X, y + SCR_Y, SCR_W, SCR_H);
-        GuiHoloSC.glint(x + SCR_X, y + SCR_Y, SCR_W, SCR_H);
+        GuiStyleSA.field(x + ContainerPatternInterfaceSA.SCR_X, y + ContainerPatternInterfaceSA.SCR_Y,
+                ContainerPatternInterfaceSA.SCR_W, ContainerPatternInterfaceSA.SCR_H);
+        gauge(x + ContainerPatternInterfaceSA.BAR_X, y + ContainerPatternInterfaceSA.SCR_Y);
         GL11.glColor4f(1F, 1F, 1F, 1F);
+    }
+
+    /** A faint Fluid Pattern in each empty pattern slot, like AE2's ghost icons. */
+    private void ghosts(int x, int y) {
+        IIcon icon = ModSAAE.fluidPattern.getIconFromDamage(0);
+        if (icon == null) {
+            return;
+        }
+        mc.getTextureManager().bindTexture(TextureMap.locationItemsTexture);
+        GL11.glEnable(GL11.GL_BLEND);
+        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GL11.glColor4f(1F, 1F, 1F, 0.25F);
+        for (int i = 0; i < TilePatternInterfaceSA.PATTERN_SLOTS; i++) {
+            Slot s = (Slot) inventorySlots.inventorySlots.get(i);
+            if (!s.getHasStack()) {
+                drawTexturedModelRectFromIcon(x + s.xDisplayPosition, y + s.yDisplayPosition, icon, 16, 16);
+            }
+        }
+        GL11.glColor4f(1F, 1F, 1F, 1F);
+    }
+
+    /** The fluid gauge: what is left of the job's mB, in the fluid's own colour; "mB" under it. */
+    private void gauge(int x, int y) {
+        int h = ContainerPatternInterfaceSA.SCR_H - 10, w = 14;
+        GuiStyleSA.inset(x - 1, y - 1, w + 2, h + 2, 0xFF1E2A34);
+        if (c.jobMb > 0 && c.pendingMb > 0) {
+            int fh = Math.max(1, h * Math.min(c.pendingMb, c.jobMb) / c.jobMb);
+            Fluid f = c.fluidId >= 0 ? FluidRegistry.getFluid(c.fluidId) : null;
+            if (f != null && f.getStillIcon() != null) {
+                for (int yy = y + h - fh; yy < y + h; yy += 16) {
+                    int hh = Math.min(16, y + h - yy);
+                    GuiStyleSA.fluid(mc, f, x, yy, w, hh);
+                }
+            } else {
+                Gui.drawRect(x, y + h - fh, x + w, y + h, 0xFF4C8CFF);
+            }
+        }
     }
 
     @Override
     protected void drawGuiContainerForegroundLayer(int mx, int my) {
-        fontRendererObj.drawString(LangSAAE.tr("tile.siliconageae2.patternInterface.name"), 8, 6, 0xE6F0FA);
-        fontRendererObj.drawString(LangSAAE.tr("saae.gui.patterns"), ContainerPatternInterfaceSA.PAT_X, 84, 0x404040);
-        fontRendererObj.drawString(LangSAAE.tr("container.inventory"), ContainerPatternInterfaceSA.INV_X, ContainerPatternInterfaceSA.INV_Y - 10, 0x404040);
-        int tx = SCR_X + 4, ty = SCR_Y + 4;
+        fontRendererObj.drawString(LangSAAE.tr("tile.siliconageae2.patternInterface.name"), 8, 6, GuiStyleSA.LABEL);
+        fontRendererObj.drawString(LangSAAE.tr("container.inventory"), ContainerPatternInterfaceSA.INV_X, ContainerPatternInterfaceSA.INV_Y - 10, GuiStyleSA.LABEL);
+        GL11.glPushMatrix();
+        GL11.glTranslatef(ContainerPatternInterfaceSA.BAR_X + 1, ContainerPatternInterfaceSA.SCR_Y + ContainerPatternInterfaceSA.SCR_H - 7, 0F);
+        GL11.glScalef(0.75F, 0.75F, 1F);
+        fontRendererObj.drawString("mB", 0, 0, GuiStyleSA.LABEL);
+        GL11.glPopMatrix();
+        int tx = ContainerPatternInterfaceSA.SCR_X + 4, ty = ContainerPatternInterfaceSA.SCR_Y + 4;
+        int bottom = ContainerPatternInterfaceSA.SCR_Y + ContainerPatternInterfaceSA.SCR_H - 8;
         for (String line : statusLines()) {
-            for (Object o : fontRendererObj.listFormattedStringToWidth(line, SCR_W - 8)) {
-                fontRendererObj.drawString((String) o, tx, ty, GuiHoloSC.VALUE);
+            for (Object o : fontRendererObj.listFormattedStringToWidth(line, ContainerPatternInterfaceSA.SCR_W - 8)) {
+                if (ty <= bottom) {
+                    fontRendererObj.drawString((String) o, tx, ty, 0xE6F0FA);
+                }
                 ty += 9;
             }
+        }
+        int ax = mx - guiLeft, ay = my - guiTop;
+        if (ax >= ContainerPatternInterfaceSA.BAR_X && ax < ContainerPatternInterfaceSA.BAR_X + 14
+                && ay >= ContainerPatternInterfaceSA.SCR_Y && ay < ContainerPatternInterfaceSA.SCR_Y + ContainerPatternInterfaceSA.SCR_H) {
+            List<String> tip = new ArrayList<String>();
+            Fluid f = c.fluidId >= 0 ? FluidRegistry.getFluid(c.fluidId) : null;
+            tip.add(f == null ? "§7" + LangSAAE.tr("saae.gui.gauge.empty")
+                    : "§b" + f.getLocalizedName(new FluidStack(f, 1)) + ": " + c.pendingMb + " / " + c.jobMb + " mB");
+            drawHoveringText(tip, ax, ay, fontRendererObj);
         }
     }
 

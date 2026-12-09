@@ -53,7 +53,7 @@ import net.minecraftforge.fluids.IFluidHandler;
  */
 public class TilePatternInterfaceSA extends TileEntity implements IInventory, IGridBlock, IActionHost, ICraftingProvider {
 
-    public static final int PATTERN_SLOTS = 9;
+    public static final int PATTERN_SLOTS = 36;
     /** Ticks between pushes into the neighbours. */
     static final int PUSH_EVERY = 5;
     static final double IDLE_POWER = 2.0;
@@ -71,6 +71,8 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
     private int ownerId = -1;
     /** The last job refused for a short fluid (shown in the screen): the fluid and the mB that were missing. */
     public String shortFluid;
+    /** The mB the job in the buffer started with (the screen's fluid gauge). */
+    public int jobMb;
     public int shortAmount;
     private boolean patternsChanged;
 
@@ -283,6 +285,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         }
         shortFluid = null;
         shortAmount = 0;
+        jobMb = mbOf(sendFluids);
         sendTo = target;
         watch(target, ((FluidPatternDetails) pattern).data);
         markDirty();
@@ -468,6 +471,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         repeats.remove(r);
         watches.add(new Watch(r.dir, r.items, r.fluids, 1));   // the repeat is watched too: it may come out as scrap again
         repeatsDone = Math.min(repeatsDone + 1, 32767);
+        jobMb = mbOf(sendFluids);
         sendTo = r.dir;
         markDirty();
         pushOut();
@@ -662,6 +666,14 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
                 }
             }
         }
+    }
+
+    static int mbOf(List<FluidStack> l) {
+        int mb = 0;
+        for (FluidStack f : l) {
+            mb += f.amount;
+        }
+        return mb;
     }
 
     public List<ItemStack> pendingItems() {
