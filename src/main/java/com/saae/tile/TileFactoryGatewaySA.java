@@ -86,6 +86,8 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     final int[] order = new int[LINES_MAX], keep = new int[LINES_MAX];
     /** The plant's switches before «Только задания МЭ» (bit per line), -1: not taken over. */
     private long saved = -1;
+    /** Normal mode: the lines the gateway itself switched on for an order or the stock - switched off again when done. */
+    private long forced;
     public int mode = MODE_NORMAL;
     public boolean feed = true;
     /** Client: what the screen shows (set by the container). */
@@ -214,6 +216,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             }
         }
         if (mode == MODE_ME_ONLY) {
+            releaseForced();
             if (saved < 0) {
                 saved = 0;
                 for (int l = 0; l < n; l++) {
@@ -226,6 +229,20 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             }
         } else {
             giveBack();
+            for (int l = 0; l < n; l++) {                     // the player's switches stay; a line with work is switched on
+                long bit = 1L << l;
+                if ((want & bit) != 0) {
+                    if (!plant.meLineOn(l)) {
+                        plant.meSetLineOn(l, true);
+                        forced |= bit;
+                        markDirty();
+                    }
+                } else if ((forced & bit) != 0) {
+                    plant.meSetLineOn(l, false);
+                    forced &= ~bit;
+                    markDirty();
+                }
+            }
         }
         if (feed) {
             feed(items, fluids, src);
@@ -239,6 +256,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
 
     /** The plant's switches as they were before «Только задания МЭ». */
     private void giveBack() {
+        releaseForced();
         if (saved >= 0 && plant != null) {
             for (int l = 0; l < lines(); l++) {
                 plant.meSetLineOn(l, (saved >> l & 1) != 0);
@@ -248,6 +266,22 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             saved = -1;
             markDirty();
         }
+    }
+
+    /** The lines the gateway switched on itself go off again. */
+    private void releaseForced() {
+        if (forced == 0) {
+            return;
+        }
+        if (plant != null) {
+            for (int l = 0; l < lines(); l++) {
+                if ((forced >> l & 1) != 0) {
+                    plant.meSetLineOn(l, false);
+                }
+            }
+        }
+        forced = 0;
+        markDirty();
     }
 
     /** A stack of each material and water from the network. */
@@ -597,6 +631,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         mode = t.getInteger("Mode");
         feed = !t.getBoolean("NoFeed");
         saved = t.hasKey("Saved") ? t.getLong("Saved") : -1;
+        forced = t.getLong("Forced");
         int[] o = t.getIntArray("Order"), k = t.getIntArray("Keep");
         for (int i = 0; i < LINES_MAX; i++) {
             order[i] = i < o.length ? Math.max(0, o[i]) : 0;
@@ -619,6 +654,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         if (saved >= 0) {
             t.setLong("Saved", saved);
         }
+        t.setLong("Forced", forced);
         t.setIntArray("Order", order.clone());
         t.setIntArray("Keep", keep.clone());
         t.setInteger("Owner", ownerId);
