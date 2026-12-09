@@ -142,6 +142,22 @@ public final class SelfTestSAAE {
         check(toolsBack, "a written wire saw pattern (x4) finds its recipe's tool again - the interface keeps it in the machine");
         com.saae.tile.TilePatternInterfaceSA ti = new com.saae.tile.TilePatternInterfaceSA();
         check(ti.load(0) == 0 && ti.load(3) == 0, "an idle interface has no runs on any side (jobs go to the least loaded machine)");
+        net.minecraft.nbt.NBTTagCompound it = new net.minecraft.nbt.NBTTagCompound();
+        ti.writeToNBT(it);
+        net.minecraft.nbt.NBTTagList el = new net.minecraft.nbt.NBTTagList();
+        net.minecraft.nbt.NBTTagCompound ec = new ItemStack(Items.coal).writeToNBT(new net.minecraft.nbt.NBTTagCompound());
+        ec.setInteger("Cnt", 300);
+        ec.setInteger("Dir", 2);
+        el.appendTag(ec);
+        it.setTag("Expected", el);
+        com.saae.tile.TilePatternInterfaceSA ti2 = new com.saae.tile.TilePatternInterfaceSA();
+        ti2.readFromNBT(it);
+        net.minecraft.nbt.NBTTagCompound it2 = new net.minecraft.nbt.NBTTagCompound();
+        ti2.writeToNBT(it2);
+        com.saae.tile.TilePatternInterfaceSA ti3 = new com.saae.tile.TilePatternInterfaceSA();
+        ti3.readFromNBT(it2);
+        check(ti3.expectedCount(2) == 300 && ti3.expectedCount(0) == 0,
+                "the interface keeps what it still takes out of a machine in NBT (300 past a stack, side 2: " + ti3.expectedCount(2) + ")");
         boolean runs = false;
         for (MachineRecipe r : CoreRecipesSA.recipes(MachineType.CVD_CHAMBER)) {
             ItemStack p = new ItemStack(ModSAAE.fluidPattern);

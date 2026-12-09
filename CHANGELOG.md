@@ -12,6 +12,7 @@ Changes not yet released collect under "Unreleased"; at the next release it beco
 - МЭ-шлюз завода: ставится вплотную к химическому или улучшенному химическому заводу и к МЭ-сети. Каждое вещество завода видно в терминале как крафт «Капля: …» (1000 капель = 1 ведро), шаблоны не нужны; заказанный газ приходит в жидкостное хранилище. В окне — сколько вёдер каждого вещества держать в сети (запас), подвоз сырья и воды из сети, режим «Только задания МЭ». Без сети завод работает как раньше. Нужна версия Silicon Age с поддержкой шлюза.
 - Улучшенный МЭ-интерфейс сам следит за инструментом машины (алмазная проволока, фотошаблон…): износился — ставит новый из сети, в сети нет — заказывает автокрафт; когда инструмент почти износился, новый заказывается заранее. В окне видно, какого инструмента ждёт.
 - Одинаковые машины с нескольких сторон интерфейса получают задания по очереди: первой — та, у которой меньше незаконченных прогонов; машина без инструмента — последней.
+- Улучшенный МЭ-интерфейс сам забирает готовые предметы из машины в сеть, как шина импорта: только заказанное (что игрок сделал в машине сам, остаётся) и лом от брака, чтобы выходные слоты не забивались. Шина импорта больше не нужна; в окне — сколько забрано.
 - Страница NEI «Шаблон с жидкостями»: как его сделать в кодировщике.
 
 ### English
@@ -21,4 +22,5 @@ Changes not yet released collect under "Unreleased"; at the next release it beco
 - The ME Factory Gateway: placed against a Chemical or Improved Chemical Plant and the ME network. Each of the plant's substances shows in the terminal as a craftable "Drop: ..." (1000 drops = 1 bucket), no patterns needed; an ordered gas arrives in the fluid storage. Its screen sets how many buckets of each substance to keep in the network, feeds materials and water from the network and has an "ME jobs only" mode. Without a network the plant works as before. Needs a Silicon Age build that supports the gateway.
 - The Improved ME Pattern Interface looks after the machine's tool (diamond wire, photomask...): worn out - a new one from the network, none there - autocrafting is asked; a nearly worn tool gets the next one crafted ahead. The screen shows the tool it waits for.
 - Identical machines on several sides of the interface take jobs in turn: the one with the fewest unfinished runs first, a machine with no tool last.
+- The Improved ME Pattern Interface takes the products out of the machine into the network itself, like an import bus: only what was ordered (what a player made in the machine stays) and the scrap of defects, so the output slots never jam. No import bus needed; the screen shows how much was taken.
 - An NEI page for the Fluid Pattern: how it is made in the encoder.

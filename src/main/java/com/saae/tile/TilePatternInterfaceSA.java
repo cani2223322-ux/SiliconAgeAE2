@@ -110,6 +110,9 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         if (worldObj.getTotalWorldTime() % WATCH_EVERY == 10 && online()) {
             checkTools();
         }
+        if (worldObj.getTotalWorldTime() % COLLECT_EVERY == 3 && online()) {
+            collect();
+        }
     }
 
     public void setOwner(EntityPlayer p) {
@@ -292,6 +295,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         sendTo = target;
         watch(target, ((FluidPatternDetails) pattern).data);
         keepTools(target, ((FluidPatternDetails) pattern).data);
+        expect(target, ((FluidPatternDetails) pattern).data);
         markDirty();
         pushOut();                                            // right away, no need to wait for the tick
         return true;
@@ -381,6 +385,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
                 }
                 if (i < defects) {
                     repeats.add(new Watch(dir, w.items, w.fluids, 1));
+                    scrapOwed[dir]++;                         // its scrap is ours to take out too
                 } else if (--w.left <= 0) {
                     watches.remove(w);
                 }
@@ -419,6 +424,8 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
     private void forget(int dir) {
         seenRuns[dir] = -1;
         tools[dir] = null;
+        expected.get(dir).clear();
+        scrapOwed[dir] = 0;
         for (int i = watches.size() - 1; i >= 0; i--) {
             if (watches.get(i).dir == dir) {
                 watches.remove(i);
@@ -481,6 +488,127 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         sendTo = r.dir;
         markDirty();
         pushOut();
+    }
+
+    // ---- collecting: what was ordered (and its defects' scrap) comes out of the machine into the network ----
+
+    static final int COLLECT_EVERY = 10;
+    /** Per side: the items still to take out of the machine for the jobs sent there. */
+    private final List<List<ItemStack>> expected = new ArrayList<List<ItemStack>>();
+    /** Per side: the defects' scrap still to take out. */
+    private final int[] scrapOwed = new int[6];
+    /** Items taken out of machines so far (the screen). */
+    public int collected;
+
+    {
+        for (int i = 0; i < 6; i++) {
+            expected.add(new ArrayList<ItemStack>());
+        }
+    }
+
+    /** A job went to the machine on side `dir`: its outputs are taken out as they come (only the core's machines). */
+    void expect(int dir, FluidPatternData d) {
+        if (machineAt(dir) == null || d == null) {
+            return;
+        }
+        for (ItemStack o : d.outputs) {
+            boolean merged = false;
+            for (ItemStack e : expected.get(dir)) {
+                if (!merged && e.isItemEqual(o) && ItemStack.areItemStackTagsEqual(e, o)) {
+                    e.stackSize += o.stackSize;
+                    merged = true;
+                }
+            }
+            if (!merged) {
+                expected.get(dir).add(o.copy());
+            }
+        }
+    }
+
+    /** The items still expected from side `dir` (the self-test). */
+    public int expectedCount(int dir) {
+        int n = 0;
+        for (ItemStack e : expected.get(dir)) {
+            n += e.stackSize;
+        }
+        return n;
+    }
+
+    /**
+     * Takes out of the watched machines' output slots what was ordered (no more than that - what a player made there stays) and the
+     * scrap of their defects, into the network: AE2 sees the job's result come in, the machine never jams on full outputs.
+     */
+    void collect() {
+        IGrid g = node == null ? null : node.getGrid();
+        IStorageGrid sg = g == null ? null : (IStorageGrid) g.getCache(IStorageGrid.class);
+        if (sg == null) {
+            return;
+        }
+        IMEMonitor<IAEItemStack> items = sg.getItemInventory();
+        MachineSource src = new MachineSource(this);
+        ItemStack scrap = scrapStack();
+        for (int dir = 0; dir < 6; dir++) {
+            List<ItemStack> want = expected.get(dir);
+            if (want.isEmpty() && scrapOwed[dir] <= 0) {
+                continue;
+            }
+            com.sc.tileentity.TileEntityMachineSC m = machineAt(dir);
+            if (m == null) {
+                want.clear();
+                scrapOwed[dir] = 0;
+                continue;
+            }
+            boolean took = false;
+            for (int slot = com.sc.tileentity.TileEntityMachineSC.INPUT_SLOTS;
+                 slot < com.sc.tileentity.TileEntityMachineSC.INPUT_SLOTS + com.sc.tileentity.TileEntityMachineSC.OUTPUT_SLOTS; slot++) {
+                ItemStack s = m.getStackInSlot(slot);
+                if (s == null) {
+                    continue;
+                }
+                ItemStack e = null;
+                for (ItemStack w : want) {
+                    e = e == null && w.isItemEqual(s) && ItemStack.areItemStackTagsEqual(w, s) ? w : e;
+                }
+                boolean isScrap = e == null && scrap != null && scrapOwed[dir] > 0 && scrap.isItemEqual(s);
+                int n = e != null ? Math.min(s.stackSize, e.stackSize) : isScrap ? Math.min(s.stackSize, scrapOwed[dir]) : 0;
+                if (n <= 0) {
+                    continue;
+                }
+                ItemStack out = s.copy();
+                out.stackSize = n;
+                IAEItemStack left = items.injectItems(AEApi.instance().storage().createItemStack(out), Actionable.MODULATE, src);
+                int moved = n - (left == null ? 0 : (int) left.getStackSize());
+                if (moved <= 0) {
+                    continue;                                 // the network is full
+                }
+                m.decrStackSize(slot, moved);
+                if (e != null) {
+                    e.stackSize -= moved;
+                    if (e.stackSize <= 0) {
+                        want.remove(e);
+                    }
+                } else {
+                    scrapOwed[dir] -= moved;
+                }
+                collected = Math.min(collected + moved, 32767);
+                took = true;
+            }
+            if (!took && oldest(dir) == null && !hasRepeat(dir) && (sendTo != dir || !isBusy())) {
+                want.clear();                                 // its runs are all done and nothing more came: taken by hand
+                scrapOwed[dir] = 0;
+            }
+            if (took) {
+                markDirty();
+            }
+        }
+    }
+
+    private static ItemStack scrapStack() {
+        try {
+            return com.sc.init.ModItems.dust.stackOf(com.sc.util.Material.SCRAP);
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     // ---- tools: a worn-out tool in a machine is replaced from the network, or crafted ----
@@ -1019,6 +1147,18 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
             }
         }
         t.setTag("Tools", tl);
+        NBTTagList el = new NBTTagList();
+        for (int d = 0; d < 6; d++) {
+            for (ItemStack e : expected.get(d)) {
+                NBTTagCompound c = e.writeToNBT(new NBTTagCompound());
+                c.setInteger("Cnt", e.stackSize);
+                c.setInteger("Dir", d);
+                el.appendTag(c);
+            }
+        }
+        t.setTag("Expected", el);
+        t.setIntArray("ScrapOwed", scrapOwed.clone());
+        t.setInteger("Collected", collected);
         if (node != null) {
             node.saveToNBT("node", t);
         } else if (nodeTag != null) {
@@ -1065,6 +1205,24 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
             seenDefects[i] = sd.length == 6 ? sd[i] : 0;
         }
         repeatsDone = t.getInteger("RepeatsDone");
+        NBTTagList el = t.getTagList("Expected", 10);
+        for (int d = 0; d < 6; d++) {
+            expected.get(d).clear();
+        }
+        for (int i = 0; i < el.tagCount(); i++) {
+            NBTTagCompound c = el.getCompoundTagAt(i);
+            ItemStack s = ItemStack.loadItemStackFromNBT(c);
+            int d = c.getInteger("Dir");
+            if (s != null && d >= 0 && d < 6) {
+                s.stackSize = Math.max(1, c.getInteger("Cnt"));
+                expected.get(d).add(s);
+            }
+        }
+        int[] so = t.getIntArray("ScrapOwed");
+        for (int d = 0; d < 6; d++) {
+            scrapOwed[d] = so.length == 6 ? Math.max(0, so[d]) : 0;
+        }
+        collected = t.getInteger("Collected");
         lastSide = t.hasKey("LastSide") ? Math.max(0, Math.min(5, t.getInteger("LastSide"))) : 5;
         java.util.Arrays.fill(tools, null);
         NBTTagList tl = t.getTagList("Tools", 10);

@@ -1,7 +1,7 @@
 itemGroup.siliconageae2=Silicon Age: AE2 + EC2
 tile.siliconageae2.patternInterface.name=Improved ME Pattern Interface
 tile.siliconageae2.patternInterface.tip=AE2 autocrafting for machines that take gases and fluids
-tile.siliconageae2.patternInterface.tip.more=Put Fluid Patterns in it (up to 36) and place it touching the machine and the ME network (needs a channel).\nOn an AE2 job it takes the gases and fluids from the fluid storage (Extra Cells) in the exact amounts and gives them to the machine with the items.\nWhile a fluid is short the job waits, and the screen shows what is missing. Send the products back to the network with pipes or an import bus.\nThe machine's tool (diamond wire, photomask...) is replaced by the interface: worn out - a new one from the network, none there - autocrafting is asked (nearly worn - ahead). Identical machines on several sides take jobs in turn, an idle one first.
+tile.siliconageae2.patternInterface.tip.more=Put Fluid Patterns in it (up to 36) and place it touching the machine and the ME network (needs a channel).\nOn an AE2 job it takes the gases and fluids from the fluid storage (Extra Cells) in the exact amounts and gives them to the machine with the items.\nWhile a fluid is short the job waits, and the screen shows what is missing. The interface takes the products out of the machine into the network itself - only what was ordered and the scrap of defects; no import bus needed.\nThe machine's tool (diamond wire, photomask...) is replaced by the interface: worn out - a new one from the network, none there - autocrafting is asked (nearly worn - ahead). Identical machines on several sides take jobs in turn, an idle one first.
 tile.siliconageae2.encoder.name=Fluid Pattern Encoder
 tile.siliconageae2.encoder.tip=Writes Fluid Patterns from Silicon Age machine recipes
 tile.siliconageae2.encoder.tip.more=Put in a blank AE2 pattern, choose the machine and the recipe, the multiplier (up to x16) and press "Encode".\nThe items, the gases (mB) and the result come from the recipe. Tools (diamond wire, photomask etc.) are not in the pattern - put them in the machine yourself.
@@ -60,3 +60,4 @@ saae.nei.pattern.steps=Put in a blank pattern, pick the machine, the recipe and 
 saae.nei.pattern.wipe=§8Sneak + right-click in the air wipes it back to a blank pattern.
 saae.gui.tool.none=No tool: %s - not in the network, no autocrafting
 saae.gui.tool.crafting=Tool ordered: %s
+saae.gui.collected=Taken from machines into the network: %s
