@@ -21,4 +21,6 @@ saae.gui.short=Short of: %s, %s mB
 saae.gui.nomachine=No machine next to it takes the job
 saae.gui.encode=Encode
 saae.gui.tools=§6Tools - put them in the machine yourself:
-saae.gui.defect=§cDefect chance %s%% - AE2 will not get a defective job's result; it can be cancelled
+saae.gui.defect=§6Defect chance %s%% - the interface re-sends a defective run from the network's ingredients
+saae.gui.repeats=Defects: %s re-sent
+saae.gui.repeatwait=Defect: waiting for ingredients to re-send

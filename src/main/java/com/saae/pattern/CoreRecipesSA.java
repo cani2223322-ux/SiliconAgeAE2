@@ -104,7 +104,7 @@ public final class CoreRecipesSA {
                 }
             }
         }
-        return new FluidPatternData(in, fl, out, sourceKey(r.type));
+        return new FluidPatternData(in, fl, out, sourceKey(r.type), times);
     }
 
     private static void merge(List<ItemStack> l, ItemStack s) {

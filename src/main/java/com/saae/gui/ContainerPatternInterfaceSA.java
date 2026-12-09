@@ -20,12 +20,12 @@ public class ContainerPatternInterfaceSA extends Container {
     public static final int W = 196, H = 206;
     public static final int PAT_X = 12, PAT_Y = 26;
     public static final int INV_X = 18, INV_Y = 124, HOTBAR_Y = 182;
-    static final int ID_ONLINE = 0, ID_ITEMS = 1, ID_FLUID_MB = 2, ID_SHORT_ID = 3, ID_SHORT_MB = 4, ID_NO_MACHINE = 5;
+    static final int ID_ONLINE = 0, ID_ITEMS = 1, ID_FLUID_MB = 2, ID_SHORT_ID = 3, ID_SHORT_MB = 4, ID_NO_MACHINE = 5, ID_REPEATS = 6, ID_REPEAT_WAIT = 7;
 
     public final TilePatternInterfaceSA tile;
     /** Client copies of the status. */
-    public int online, pendingItems, pendingMb, shortId = -1, shortMb, noMachine;
-    private final int[] sent = {-2, -2, -2, -2, -2, -2};
+    public int online, pendingItems, pendingMb, shortId = -1, shortMb, noMachine, repeats, repeatWait;
+    private final int[] sent = {-2, -2, -2, -2, -2, -2, -2, -2};
 
     public ContainerPatternInterfaceSA(InventoryPlayer inv, TilePatternInterfaceSA tile) {
         this.tile = tile;
@@ -67,7 +67,7 @@ public class ContainerPatternInterfaceSA extends Container {
         }
         int sid = tile.shortFluid == null || FluidRegistry.getFluid(tile.shortFluid) == null ? -1
                 : FluidRegistry.getFluidID(tile.shortFluid);
-        return new int[]{tile.online() ? 1 : 0, Math.min(items, 32767), Math.min(mb, 32767), sid, Math.min(tile.shortAmount, 32767), tile.noMachine ? 1 : 0};
+        return new int[]{tile.online() ? 1 : 0, Math.min(items, 32767), Math.min(mb, 32767), sid, Math.min(tile.shortAmount, 32767), tile.noMachine ? 1 : 0, tile.repeatsDone, tile.repeatWaiting ? 1 : 0};
     }
 
     @Override
@@ -93,6 +93,8 @@ public class ContainerPatternInterfaceSA extends Container {
             case ID_SHORT_ID: shortId = v; break;
             case ID_SHORT_MB: shortMb = v; break;
             case ID_NO_MACHINE: noMachine = v; break;
+            case ID_REPEATS: repeats = v; break;
+            case ID_REPEAT_WAIT: repeatWait = v; break;
             default: break;
         }
     }

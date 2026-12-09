@@ -26,6 +26,7 @@ import appeng.api.networking.security.MachineSource;
 import appeng.api.networking.storage.IStorageGrid;
 import appeng.api.storage.IMEMonitor;
 import appeng.api.storage.data.IAEFluidStack;
+import appeng.api.storage.data.IAEItemStack;
 import appeng.api.util.AECableType;
 import appeng.api.util.AEColor;
 import appeng.api.util.DimensionalCoord;
@@ -100,6 +101,9 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         }
         if (worldObj.getTotalWorldTime() % PUSH_EVERY == 0 && !(sendItems.isEmpty() && sendFluids.isEmpty())) {
             pushOut();
+        }
+        if (worldObj.getTotalWorldTime() % WATCH_EVERY == 0 && (!watches.isEmpty() || !repeats.isEmpty())) {
+            checkDefects();
         }
     }
 
@@ -280,9 +284,245 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         shortFluid = null;
         shortAmount = 0;
         sendTo = target;
+        watch(target, ((FluidPatternDetails) pattern).data);
         markDirty();
         pushOut();                                            // right away, no need to wait for the tick
         return true;
+    }
+
+    // ---- defects: a run that came out as scrap is sent again ----
+
+    /** Runs sent to one of our machines and not finished yet, oldest first; each knows what one of its runs takes. */
+    private final List<Watch> watches = new ArrayList<Watch>();
+    /** Runs to send again (one run each), oldest first. */
+    private final List<Watch> repeats = new ArrayList<Watch>();
+    /** The machine's run / defect counters as last read, per side; -1 - not watched. */
+    private final int[] seenRuns = {-1, -1, -1, -1, -1, -1}, seenDefects = new int[6];
+    /** Runs re-sent so far (shown in the screen) and whether the next one waits for its ingredients. */
+    public int repeatsDone;
+    public boolean repeatWaiting;
+    static final int WATCH_EVERY = 20;
+
+    static final class Watch {
+        final int dir;
+        final List<ItemStack> items;
+        final List<FluidStack> fluids;
+        int left;
+
+        Watch(int dir, List<ItemStack> items, List<FluidStack> fluids, int left) {
+            this.dir = dir;
+            this.items = items;
+            this.fluids = fluids;
+            this.left = left;
+        }
+    }
+
+    /** The core counts its machines' runs (0.2.7.1k on); an older core - no defect repeats, the rest works. */
+    static final boolean CORE_COUNTS = coreCounts();
+
+    private static boolean coreCounts() {
+        try {
+            com.sc.tileentity.TileEntityMachineSC.class.getMethod("getDefectsDone");
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private com.sc.tileentity.TileEntityMachineSC machineAt(int dir) {
+        if (!CORE_COUNTS) {
+            return null;
+        }
+        TileEntity te = dir < 0 ? null : neighbour(ForgeDirection.getOrientation(dir));
+        return te instanceof com.sc.tileentity.TileEntityMachineSC ? (com.sc.tileentity.TileEntityMachineSC) te : null;
+    }
+
+    /** A job went to the machine on side `dir`: its runs are watched (only the core's machines count them). */
+    void watch(int dir, FluidPatternData d) {
+        com.sc.tileentity.TileEntityMachineSC m = machineAt(dir);
+        if (m == null || d == null) {
+            return;
+        }
+        if (seenRuns[dir] < 0) {
+            seenRuns[dir] = m.getRunsDone();
+            seenDefects[dir] = m.getDefectsDone();
+        }
+        watches.add(new Watch(dir, d.runInputs(), d.runFluids(), d.runs));
+    }
+
+    /**
+     * Reads the watched machines' counters: each new run finishes one of the oldest job's runs - or, if it was a
+     * defect, puts that run on the repeat list. Then sends the next repeat once the buffer is free.
+     */
+    void checkDefects() {
+        for (int dir = 0; dir < 6; dir++) {
+            if (seenRuns[dir] < 0) {
+                continue;
+            }
+            com.sc.tileentity.TileEntityMachineSC m = machineAt(dir);
+            if (m == null) {                                  // the machine is gone: forget its runs
+                forget(dir);
+                continue;
+            }
+            int runs = m.getRunsDone() - seenRuns[dir], defects = m.getDefectsDone() - seenDefects[dir];
+            seenRuns[dir] = m.getRunsDone();
+            seenDefects[dir] = m.getDefectsDone();
+            for (int i = 0; i < runs; i++) {
+                Watch w = oldest(dir);
+                if (w == null) {
+                    break;                                    // runs that were not ours
+                }
+                if (i < defects) {
+                    repeats.add(new Watch(dir, w.items, w.fluids, 1));
+                } else if (--w.left <= 0) {
+                    watches.remove(w);
+                }
+            }
+            if (runs != 0) {
+                markDirty();
+            }
+            if (oldest(dir) == null && !hasRepeat(dir)) {
+                seenRuns[dir] = -1;
+            }
+        }
+        if (!repeats.isEmpty() && !isBusy() && online()) {
+            sendRepeat(repeats.get(0));
+        }
+    }
+
+    private Watch oldest(int dir) {
+        for (Watch w : watches) {
+            if (w.dir == dir) {
+                return w;
+            }
+        }
+        return null;
+    }
+
+    private boolean hasRepeat(int dir) {
+        for (Watch w : repeats) {
+            if (w.dir == dir) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void forget(int dir) {
+        seenRuns[dir] = -1;
+        for (int i = watches.size() - 1; i >= 0; i--) {
+            if (watches.get(i).dir == dir) {
+                watches.remove(i);
+            }
+        }
+        for (int i = repeats.size() - 1; i >= 0; i--) {
+            if (repeats.get(i).dir == dir) {
+                repeats.remove(i);
+            }
+        }
+        markDirty();
+    }
+
+    /** Takes one run's items and fluids out of the network and sends them - all of it, or it waits. */
+    private void sendRepeat(Watch r) {
+        IGrid g = node.getGrid();
+        IStorageGrid sg = g == null ? null : (IStorageGrid) g.getCache(IStorageGrid.class);
+        if (sg == null) {
+            return;
+        }
+        IMEMonitor<IAEItemStack> items = sg.getItemInventory();
+        IMEMonitor<IAEFluidStack> fluids = sg.getFluidInventory();
+        MachineSource src = new MachineSource(this);
+        boolean all = true;
+        for (ItemStack s : r.items) {
+            IAEItemStack got = items.extractItems(AEApi.instance().storage().createItemStack(s), Actionable.SIMULATE, src);
+            all &= got != null && got.getStackSize() >= s.stackSize;
+        }
+        for (FluidStack f : r.fluids) {
+            IAEFluidStack got = fluids == null ? null : fluids.extractItems(AEApi.instance().storage().createFluidStack(f), Actionable.SIMULATE, src);
+            all &= got != null && got.getStackSize() >= f.amount;
+        }
+        if (repeatWaiting != !all) {
+            repeatWaiting = !all;
+            markDirty();
+        }
+        if (!all) {
+            return;
+        }
+        for (ItemStack s : r.items) {
+            IAEItemStack got = items.extractItems(AEApi.instance().storage().createItemStack(s), Actionable.MODULATE, src);
+            if (got != null && got.getStackSize() > 0) {
+                ItemStack c = s.copy();
+                c.stackSize = (int) got.getStackSize();
+                sendItems.add(c);
+            }
+        }
+        for (FluidStack f : r.fluids) {
+            IAEFluidStack got = fluids.extractItems(AEApi.instance().storage().createFluidStack(f), Actionable.MODULATE, src);
+            if (got != null && got.getStackSize() > 0) {
+                FluidStack c = f.copy();
+                c.amount = (int) got.getStackSize();
+                sendFluids.add(c);
+            }
+        }
+        repeats.remove(r);
+        watches.add(new Watch(r.dir, r.items, r.fluids, 1));   // the repeat is watched too: it may come out as scrap again
+        repeatsDone = Math.min(repeatsDone + 1, 32767);
+        sendTo = r.dir;
+        markDirty();
+        pushOut();
+    }
+
+    private static NBTTagList writeWatches(List<Watch> l) {
+        NBTTagList out = new NBTTagList();
+        for (Watch w : l) {
+            NBTTagCompound c = new NBTTagCompound();
+            c.setInteger("Dir", w.dir);
+            c.setInteger("Left", w.left);
+            NBTTagList il = new NBTTagList();
+            for (ItemStack s : w.items) {
+                NBTTagCompound ic = new NBTTagCompound();
+                s.writeToNBT(ic);
+                ic.setInteger("Cnt", s.stackSize);
+                il.appendTag(ic);
+            }
+            c.setTag("Items", il);
+            NBTTagList fl = new NBTTagList();
+            for (FluidStack f : w.fluids) {
+                fl.appendTag(f.writeToNBT(new NBTTagCompound()));
+            }
+            c.setTag("Fluids", fl);
+            out.appendTag(c);
+        }
+        return out;
+    }
+
+    private static void readWatches(NBTTagList l, List<Watch> into) {
+        into.clear();
+        for (int i = 0; i < l.tagCount(); i++) {
+            NBTTagCompound c = l.getCompoundTagAt(i);
+            List<ItemStack> items = new ArrayList<ItemStack>();
+            NBTTagList il = c.getTagList("Items", 10);
+            for (int j = 0; j < il.tagCount(); j++) {
+                ItemStack s = ItemStack.loadItemStackFromNBT(il.getCompoundTagAt(j));
+                if (s != null) {
+                    s.stackSize = il.getCompoundTagAt(j).getInteger("Cnt");
+                    items.add(s);
+                }
+            }
+            List<FluidStack> fluids = new ArrayList<FluidStack>();
+            NBTTagList fl = c.getTagList("Fluids", 10);
+            for (int j = 0; j < fl.tagCount(); j++) {
+                FluidStack f = FluidStack.loadFluidStackFromNBT(fl.getCompoundTagAt(j));
+                if (f != null) {
+                    fluids.add(f);
+                }
+            }
+            int dir = c.getInteger("Dir");
+            if (dir >= 0 && dir < 6) {
+                into.add(new Watch(dir, items, fluids, Math.max(1, c.getInteger("Left"))));
+            }
+        }
     }
 
     private IMEMonitor<IAEFluidStack> fluidStore() {
@@ -554,6 +794,11 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         t.setTag("SendFluids", fl);
         t.setInteger("Owner", ownerId);
         t.setInteger("SendTo", sendTo);
+        t.setTag("Watches", writeWatches(watches));
+        t.setTag("Repeats", writeWatches(repeats));
+        t.setIntArray("SeenRuns", seenRuns);
+        t.setIntArray("SeenDefects", seenDefects);
+        t.setInteger("RepeatsDone", repeatsDone);
         if (node != null) {
             node.saveToNBT("node", t);
         } else if (nodeTag != null) {
@@ -592,6 +837,14 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         }
         ownerId = t.hasKey("Owner") ? t.getInteger("Owner") : -1;
         sendTo = t.hasKey("SendTo") ? t.getInteger("SendTo") : -1;
+        readWatches(t.getTagList("Watches", 10), watches);
+        readWatches(t.getTagList("Repeats", 10), repeats);
+        int[] sr = t.getIntArray("SeenRuns"), sd = t.getIntArray("SeenDefects");
+        for (int i = 0; i < 6; i++) {
+            seenRuns[i] = sr.length == 6 ? sr[i] : -1;
+            seenDefects[i] = sd.length == 6 ? sd[i] : 0;
+        }
+        repeatsDone = t.getInteger("RepeatsDone");
         if (t.hasKey("node")) {
             nodeTag = new NBTTagCompound();
             nodeTag.setTag("node", t.getTag("node"));

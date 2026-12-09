@@ -25,6 +25,7 @@ public final class FluidPatternData {
     public static final String OUT = "Out";
     public static final String FLUIDS = "Fl";
     public static final String SOURCE = "Src";
+    public static final String RUNS = "Runs";
     /** The most kinds a pattern holds: items in, fluids in, items out. */
     public static final int MAX_IN = 9;
     public static final int MAX_FLUIDS = 4;
@@ -34,12 +35,41 @@ public final class FluidPatternData {
     public final List<FluidStack> fluids;
     public final List<ItemStack> outputs;
     public final String source;
+    /** How many machine runs the pattern is (the encoder's multiplier); a run that comes out as scrap is re-sent as 1/runs of it. */
+    public final int runs;
 
     public FluidPatternData(List<ItemStack> inputs, List<FluidStack> fluids, List<ItemStack> outputs, String source) {
+        this(inputs, fluids, outputs, source, 1);
+    }
+
+    public FluidPatternData(List<ItemStack> inputs, List<FluidStack> fluids, List<ItemStack> outputs, String source, int runs) {
         this.inputs = Collections.unmodifiableList(copyItems(inputs));
         this.fluids = Collections.unmodifiableList(copyFluids(fluids));
         this.outputs = Collections.unmodifiableList(copyItems(outputs));
         this.source = source;
+        this.runs = Math.max(1, runs);
+    }
+
+    /** The item inputs of one run (the pattern's divided by its runs). */
+    public List<ItemStack> runInputs() {
+        List<ItemStack> out = new ArrayList<ItemStack>();
+        for (ItemStack s : inputs) {
+            ItemStack c = s.copy();
+            c.stackSize = Math.max(1, s.stackSize / runs);
+            out.add(c);
+        }
+        return out;
+    }
+
+    /** The fluid inputs of one run. */
+    public List<FluidStack> runFluids() {
+        List<FluidStack> out = new ArrayList<FluidStack>();
+        for (FluidStack f : fluids) {
+            FluidStack c = f.copy();
+            c.amount = Math.max(1, f.amount / runs);
+            out.add(c);
+        }
+        return out;
     }
 
     public boolean valid() {
@@ -69,7 +99,8 @@ public final class FluidPatternData {
         if (in == null || out == null) {
             return null;
         }
-        FluidPatternData d = new FluidPatternData(in, fl, out, t.hasKey(SOURCE) ? t.getString(SOURCE) : null);
+        FluidPatternData d = new FluidPatternData(in, fl, out, t.hasKey(SOURCE) ? t.getString(SOURCE) : null,
+                t.hasKey(RUNS) ? t.getInteger(RUNS) : 1);
         return d.valid() ? d : null;
     }
 
@@ -88,6 +119,9 @@ public final class FluidPatternData {
         t.setTag(FLUIDS, fls);
         if (source != null) {
             t.setString(SOURCE, source);
+        }
+        if (runs > 1) {
+            t.setInteger(RUNS, runs);
         }
         stack.setTagCompound(t);
     }

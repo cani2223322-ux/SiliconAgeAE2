@@ -81,6 +81,11 @@ public class GuiPatternInterfaceSA extends GuiContainer {
         if (c.noMachine == 1) {
             out.add("§c" + LangSAAE.tr("saae.gui.nomachine"));
         }
+        if (c.repeatWait == 1) {
+            out.add("§c" + LangSAAE.tr("saae.gui.repeatwait"));
+        } else if (c.repeats > 0) {
+            out.add("§6" + LangSAAE.tr("saae.gui.repeats", c.repeats));
+        }
         return out;
     }
 }

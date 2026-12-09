@@ -103,6 +103,15 @@ public final class SelfTestSAAE {
             gasOnly |= r.outputs == null || r.outputs.length == 0;
         }
         check(cvd, "CVD: trichlorosilane + hydrogen x3 -> silicon x3, both gases in the pattern");
+        boolean runs = false;
+        for (MachineRecipe r : CoreRecipesSA.recipes(MachineType.CVD_CHAMBER)) {
+            ItemStack p = new ItemStack(ModSAAE.fluidPattern);
+            CoreRecipesSA.pattern(r, 3).write(p);
+            FluidPatternData back = FluidPatternData.read(p);
+            runs |= back != null && back.runs == 3 && back.runFluids().get(0).amount == r.fluidInputA.amount
+                    && (back.inputs.isEmpty() || back.runInputs().get(0).stackSize * 3 == back.inputs.get(0).stackSize);
+        }
+        check(runs, "a x3 pattern keeps its 3 runs in NBT; one run (re-sent after a defect) takes a third of it");
         check(saw, "wire saw: the diamond wire stays out of the pattern (a tool), the water goes in");
         check(!gasOnly, "recipes that give only fluids (HCl from chlorine and hydrogen) are not offered - AE2 tracks items");
     }
