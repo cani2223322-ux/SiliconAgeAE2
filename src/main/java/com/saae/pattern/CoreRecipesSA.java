@@ -119,21 +119,41 @@ public final class CoreRecipesSA {
 
     /** The tools the recipe a pattern was written from keeps in the machine (empty: none, or not one of the core's recipes). */
     public static List<ItemStack> toolsFor(FluidPatternData d) {
+        MachineRecipe r = recipeFor(d);
+        return r == null ? Collections.<ItemStack>emptyList() : tools(r);
+    }
+
+    /** The fluids the pattern's recipe makes, over all its runs (they stay in the machine's output tanks). */
+    public static List<FluidStack> fluidOutputsFor(FluidPatternData d) {
+        MachineRecipe r = recipeFor(d);
+        List<FluidStack> out = new ArrayList<FluidStack>();
+        for (FluidStack f : r == null ? new FluidStack[0] : new FluidStack[]{r.fluidOutputA, r.fluidOutputB}) {
+            if (f != null && f.getFluid() != null && f.amount > 0) {
+                FluidStack c = f.copy();
+                c.amount = f.amount * d.runs;
+                out.add(c);
+            }
+        }
+        return out;
+    }
+
+    /** The core's recipe a pattern was written from (null: none - written by hand, or the recipe is gone). */
+    public static MachineRecipe recipeFor(FluidPatternData d) {
         if (d == null || d.source == null || !d.source.startsWith("sc.machine.")) {
-            return Collections.emptyList();
+            return null;
         }
         MachineType t;
         try {
             t = MachineType.valueOf(d.source.substring("sc.machine.".length()).toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
-            return Collections.emptyList();
+            return null;
         }
         for (MachineRecipe r : recipes(t)) {
             if (same(pattern(r, d.runs), d)) {
-                return tools(r);
+                return r;
             }
         }
-        return Collections.emptyList();
+        return null;
     }
 
     static boolean same(FluidPatternData a, FluidPatternData b) {

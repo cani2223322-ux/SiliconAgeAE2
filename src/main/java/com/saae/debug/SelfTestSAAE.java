@@ -156,6 +156,26 @@ public final class SelfTestSAAE {
         ti2.writeToNBT(it2);
         com.saae.tile.TilePatternInterfaceSA ti3 = new com.saae.tile.TilePatternInterfaceSA();
         ti3.readFromNBT(it2);
+        boolean flOut = false;
+        String flWhy = "none found";
+        for (MachineType mt : CoreRecipesSA.types()) {
+            for (MachineRecipe r : CoreRecipesSA.recipes(mt)) {
+                if (!flOut && r.fluidOutputA != null && r.fluidOutputA.amount > 0) {
+                    ItemStack p = new ItemStack(ModSAAE.fluidPattern);
+                    CoreRecipesSA.pattern(r, 2).write(p);
+                    List<net.minecraftforge.fluids.FluidStack> fo = CoreRecipesSA.fluidOutputsFor(FluidPatternData.read(p));
+                    flOut = !fo.isEmpty() && fo.get(0).isFluidEqual(r.fluidOutputA) && fo.get(0).amount == r.fluidOutputA.amount * 2;
+                    flWhy = mt + " " + (fo.isEmpty() ? "-" : fo.get(0).amount + " mB");
+                }
+            }
+        }
+        check(flOut, "a pattern (x2) knows its recipe's fluid output to drain from the machine (" + flWhy + ")");
+        ti3.toggleByproducts();
+        net.minecraft.nbt.NBTTagCompound it3 = new net.minecraft.nbt.NBTTagCompound();
+        ti3.writeToNBT(it3);
+        com.saae.tile.TilePatternInterfaceSA ti4 = new com.saae.tile.TilePatternInterfaceSA();
+        ti4.readFromNBT(it3);
+        check(ti4.byproducts && !new com.saae.tile.TilePatternInterfaceSA().byproducts, "«take by-products» is off at first and kept in NBT");
         check(ti3.expectedCount(2) == 300 && ti3.expectedCount(0) == 0,
                 "the interface keeps what it still takes out of a machine in NBT (300 past a stack, side 2: " + ti3.expectedCount(2) + ")");
         boolean runs = false;

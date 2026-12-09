@@ -21,12 +21,13 @@ public class ContainerPatternInterfaceSA extends Container {
     public static final int PAT_X = 8, PAT_Y = 18;
     public static final int SCR_X = 8, SCR_Y = 96, SCR_W = 140, SCR_H = 54, BAR_X = 154;
     public static final int INV_X = 8, INV_Y = 166, HOTBAR_Y = 224;
-    static final int ID_ONLINE = 0, ID_ITEMS = 1, ID_FLUID_MB = 2, ID_SHORT_ID = 3, ID_SHORT_MB = 4, ID_NO_MACHINE = 5, ID_REPEATS = 6, ID_REPEAT_WAIT = 7, ID_JOB_MB = 8, ID_FLUID = 9, ID_TOOL = 10, ID_TOOL_STATE = 11, ID_COLLECTED = 12;
+    static final int ID_ONLINE = 0, ID_ITEMS = 1, ID_FLUID_MB = 2, ID_SHORT_ID = 3, ID_SHORT_MB = 4, ID_NO_MACHINE = 5, ID_REPEATS = 6, ID_REPEAT_WAIT = 7, ID_JOB_MB = 8, ID_FLUID = 9, ID_TOOL = 10, ID_TOOL_STATE = 11, ID_COLLECTED = 12, ID_MB_LO = 13, ID_MB_HI = 14, ID_BYPRODUCTS = 15;
+    public static final int BTN_BYPRODUCTS = 0;
 
     public final TilePatternInterfaceSA tile;
     /** Client copies of the status. */
-    public int online, pendingItems, pendingMb, shortId = -1, shortMb, noMachine, repeats, repeatWait, jobMb, fluidId = -1, toolId = -1, toolState, collected;
-    private final int[] sent = {-2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2};
+    public int online, pendingItems, pendingMb, shortId = -1, shortMb, noMachine, repeats, repeatWait, jobMb, fluidId = -1, toolId = -1, toolState, collected, mbLo, mbHi, byproducts;
+    private final int[] sent = {-2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2};
 
     public ContainerPatternInterfaceSA(InventoryPlayer inv, TilePatternInterfaceSA tile) {
         this.tile = tile;
@@ -69,7 +70,7 @@ public class ContainerPatternInterfaceSA extends Container {
         int sid = tile.shortFluid == null || FluidRegistry.getFluid(tile.shortFluid) == null ? -1
                 : FluidRegistry.getFluidID(tile.shortFluid);
         return new int[]{tile.online() ? 1 : 0, Math.min(items, 32767), Math.min(mb, 32767), sid, Math.min(tile.shortAmount, 32767), tile.noMachine ? 1 : 0, tile.repeatsDone, tile.repeatWaiting ? 1 : 0, Math.min(tile.jobMb, 32767),
-                tile.pendingFluids().isEmpty() ? -1 : FluidRegistry.getFluidID(tile.pendingFluids().get(0).getFluid()), tile.toolWaitId, tile.toolState, tile.collected};
+                tile.pendingFluids().isEmpty() ? -1 : FluidRegistry.getFluidID(tile.pendingFluids().get(0).getFluid()), tile.toolWaitId, tile.toolState, tile.collected, tile.collectedMb & 0x7FFF, Math.min(32767, tile.collectedMb >>> 15), tile.byproducts ? 1 : 0};
     }
 
     @Override
@@ -102,8 +103,25 @@ public class ContainerPatternInterfaceSA extends Container {
             case ID_TOOL: toolId = v; break;
             case ID_TOOL_STATE: toolState = v; break;
             case ID_COLLECTED: collected = v; break;
+            case ID_MB_LO: mbLo = v; break;
+            case ID_MB_HI: mbHi = v; break;
+            case ID_BYPRODUCTS: byproducts = v; break;
             default: break;
         }
+    }
+
+    /** mB of fluids taken out of machines (client). */
+    public int collectedMb() {
+        return mbHi << 15 | mbLo;
+    }
+
+    @Override
+    public boolean enchantItem(EntityPlayer p, int id) {
+        if (id == BTN_BYPRODUCTS) {
+            tile.toggleByproducts();
+            return true;
+        }
+        return false;
     }
 
     @Override

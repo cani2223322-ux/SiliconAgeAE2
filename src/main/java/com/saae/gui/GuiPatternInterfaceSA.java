@@ -95,7 +95,7 @@ public class GuiPatternInterfaceSA extends GuiContainer {
 
     @Override
     protected void drawGuiContainerForegroundLayer(int mx, int my) {
-        GuiStyleSA.title(fontRendererObj, LangSAAE.tr("tile.siliconageae2.patternInterface.name"), 8, 6, xSize - 16);
+        GuiStyleSA.title(fontRendererObj, LangSAAE.tr("tile.siliconageae2.patternInterface.name"), 8, 6, xSize - 16 - BP_W - 2);
         fontRendererObj.drawString(LangSAAE.tr("container.inventory"), ContainerPatternInterfaceSA.INV_X, ContainerPatternInterfaceSA.INV_Y - 10, GuiStyleSA.LABEL);
         GL11.glPushMatrix();
         GL11.glTranslatef(ContainerPatternInterfaceSA.BAR_X + 1, ContainerPatternInterfaceSA.SCR_Y + ContainerPatternInterfaceSA.SCR_H - 7, 0F);
@@ -121,6 +121,42 @@ public class GuiPatternInterfaceSA extends GuiContainer {
                     : "§b" + f.getLocalizedName(new FluidStack(f, 1)) + ": " + c.pendingMb + " / " + c.jobMb + " mB");
             drawHoveringText(tip, ax, ay, fontRendererObj);
         }
+        drawByproductsButton(ax, ay);                         // last: its tooltip over everything
+    }
+
+    /** «Забирать побочные продукты»: a small switch at the title's right. */
+    static final int BP_W = 22, BP_H = 11, BP_Y = 4;
+
+    private int bpX() {
+        return xSize - 8 - BP_W;
+    }
+
+    private boolean overByproducts(int ax, int ay) {
+        return ax >= bpX() && ax < bpX() + BP_W && ay >= BP_Y && ay < BP_Y + BP_H;
+    }
+
+    private void drawByproductsButton(int ax, int ay) {
+        boolean on = c.byproducts == 1, over = overByproducts(ax, ay);
+        GuiStyleSA.inset(bpX(), BP_Y, BP_W, BP_H, on ? 0xFF2E7D4A : over ? 0xFF7A7A7A : 0xFF8B8B8B);
+        String s = LangSAAE.tr("saae.gui.byproducts.short");
+        fontRendererObj.drawString(s, bpX() + (BP_W - fontRendererObj.getStringWidth(s)) / 2, BP_Y + 2, on ? 0xFFFFFF : 0x303030);
+        if (over) {
+            List<String> tip = new ArrayList<String>();
+            tip.add(LangSAAE.tr(on ? "saae.gui.byproducts.on" : "saae.gui.byproducts.off"));
+            tip.add("§7" + LangSAAE.tr("saae.gui.byproducts.how"));
+            drawHoveringText(tip, ax, ay, fontRendererObj);
+        }
+    }
+
+    @Override
+    protected void mouseClicked(int mx, int my, int b) {
+        if (b == 0 && overByproducts(mx - guiLeft, my - guiTop)) {
+            mc.playerController.sendEnchantPacket(c.windowId, ContainerPatternInterfaceSA.BTN_BYPRODUCTS);
+            mc.getSoundHandler().playSound(net.minecraft.client.audio.PositionedSoundRecord.func_147674_a(
+                    new net.minecraft.util.ResourceLocation("gui.button.press"), 1.0F));
+            return;
+        }
+        super.mouseClicked(mx, my, b);
     }
 
     List<String> statusLines() {
@@ -145,8 +181,8 @@ public class GuiPatternInterfaceSA extends GuiContainer {
         } else if (c.repeats > 0) {
             out.add("§6" + LangSAAE.tr("saae.gui.repeats", c.repeats));
         }
-        if (c.collected > 0) {
-            out.add("§7" + LangSAAE.tr("saae.gui.collected", c.collected));
+        if (c.collected > 0 || c.collectedMb() > 0) {
+            out.add("§7" + LangSAAE.tr("saae.gui.collected", c.collected, c.collectedMb()));
         }
         net.minecraft.item.Item tool = c.toolId < 0 ? null : net.minecraft.item.Item.getItemById(c.toolId);
         if (tool != null && c.toolState != TilePatternInterfaceSA.TOOL_OK) {

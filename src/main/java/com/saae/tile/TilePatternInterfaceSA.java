@@ -425,6 +425,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         seenRuns[dir] = -1;
         tools[dir] = null;
         expected.get(dir).clear();
+        expectedFluids.get(dir).clear();
         scrapOwed[dir] = 0;
         for (int i = watches.size() - 1; i >= 0; i--) {
             if (watches.get(i).dir == dir) {
@@ -497,19 +498,44 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
     private final List<List<ItemStack>> expected = new ArrayList<List<ItemStack>>();
     /** Per side: the defects' scrap still to take out. */
     private final int[] scrapOwed = new int[6];
-    /** Items taken out of machines so far (the screen). */
-    public int collected;
+    /** Per side: the mB of the recipe's fluid outputs still to drain out of the machine's output tanks. */
+    private final List<List<FluidStack>> expectedFluids = new ArrayList<List<FluidStack>>();
+    /** The sides whose machines got jobs (the by-products are taken from them while the machine stands there). */
+    private final boolean[] served = new boolean[6];
+    /** Items taken out of machines so far, mB of fluids (the screen). */
+    public int collected, collectedMb;
+    /** «Забирать побочные продукты»: everything in the served machines' output slots and output tanks, not only what was ordered. */
+    public boolean byproducts;
 
     {
         for (int i = 0; i < 6; i++) {
             expected.add(new ArrayList<ItemStack>());
+            expectedFluids.add(new ArrayList<FluidStack>());
         }
+    }
+
+    public void toggleByproducts() {
+        byproducts = !byproducts;
+        markDirty();
     }
 
     /** A job went to the machine on side `dir`: its outputs are taken out as they come (only the core's machines). */
     void expect(int dir, FluidPatternData d) {
         if (machineAt(dir) == null || d == null) {
             return;
+        }
+        served[dir] = true;
+        for (FluidStack f : com.saae.pattern.CoreRecipesSA.fluidOutputsFor(d)) {
+            boolean merged = false;
+            for (FluidStack e : expectedFluids.get(dir)) {
+                if (!merged && e.isFluidEqual(f)) {
+                    e.amount += f.amount;
+                    merged = true;
+                }
+            }
+            if (!merged) {
+                expectedFluids.get(dir).add(f.copy());
+            }
         }
         for (ItemStack o : d.outputs) {
             boolean merged = false;
@@ -526,6 +552,14 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
     }
 
     /** The items still expected from side `dir` (the self-test). */
+    public int expectedMb(int dir) {
+        int n = 0;
+        for (FluidStack f : expectedFluids.get(dir)) {
+            n += f.amount;
+        }
+        return n;
+    }
+
     public int expectedCount(int dir) {
         int n = 0;
         for (ItemStack e : expected.get(dir)) {
@@ -546,19 +580,24 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         }
         IMEMonitor<IAEItemStack> items = sg.getItemInventory();
         MachineSource src = new MachineSource(this);
+        IMEMonitor<IAEFluidStack> fluidStore = sg.getFluidInventory();
         ItemStack scrap = scrapStack();
         for (int dir = 0; dir < 6; dir++) {
             List<ItemStack> want = expected.get(dir);
-            if (want.isEmpty() && scrapOwed[dir] <= 0) {
+            List<FluidStack> wantFl = expectedFluids.get(dir);
+            boolean all = byproducts && served[dir];
+            if (want.isEmpty() && wantFl.isEmpty() && scrapOwed[dir] <= 0 && !all) {
                 continue;
             }
             com.sc.tileentity.TileEntityMachineSC m = machineAt(dir);
             if (m == null) {
                 want.clear();
+                wantFl.clear();
                 scrapOwed[dir] = 0;
+                served[dir] = false;
                 continue;
             }
-            boolean took = false;
+            boolean took = collectFluids(m, wantFl, all, fluidStore, src);
             for (int slot = com.sc.tileentity.TileEntityMachineSC.INPUT_SLOTS;
                  slot < com.sc.tileentity.TileEntityMachineSC.INPUT_SLOTS + com.sc.tileentity.TileEntityMachineSC.OUTPUT_SLOTS; slot++) {
                 ItemStack s = m.getStackInSlot(slot);
@@ -570,7 +609,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
                     e = e == null && w.isItemEqual(s) && ItemStack.areItemStackTagsEqual(w, s) ? w : e;
                 }
                 boolean isScrap = e == null && scrap != null && scrapOwed[dir] > 0 && scrap.isItemEqual(s);
-                int n = e != null ? Math.min(s.stackSize, e.stackSize) : isScrap ? Math.min(s.stackSize, scrapOwed[dir]) : 0;
+                int n = e != null ? Math.min(s.stackSize, e.stackSize) : isScrap ? Math.min(s.stackSize, scrapOwed[dir]) : all ? s.stackSize : 0;
                 if (n <= 0) {
                     continue;
                 }
@@ -587,7 +626,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
                     if (e.stackSize <= 0) {
                         want.remove(e);
                     }
-                } else {
+                } else if (isScrap) {
                     scrapOwed[dir] -= moved;
                 }
                 collected = Math.min(collected + moved, 32767);
@@ -595,12 +634,56 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
             }
             if (!took && oldest(dir) == null && !hasRepeat(dir) && (sendTo != dir || !isBusy())) {
                 want.clear();                                 // its runs are all done and nothing more came: taken by hand
+                wantFl.clear();
                 scrapOwed[dir] = 0;
             }
             if (took) {
                 markDirty();
             }
         }
+    }
+
+    /** The machine's output tanks into the ME fluid storage: the recipe's fluids as far as they are owed, with `all` - whatever is there. */
+    private boolean collectFluids(com.sc.tileentity.TileEntityMachineSC m, List<FluidStack> want, boolean all,
+                                  IMEMonitor<IAEFluidStack> store, MachineSource src) {
+        if (store == null) {
+            return false;
+        }
+        boolean took = false;
+        for (net.minecraftforge.fluids.FluidTank tank : new net.minecraftforge.fluids.FluidTank[]{m.getOutputTankA(), m.getOutputTankB()}) {
+            FluidStack in = tank.getFluid();
+            if (in == null || in.amount <= 0) {
+                continue;
+            }
+            FluidStack e = null;
+            for (FluidStack w : want) {
+                e = e == null && w.isFluidEqual(in) ? w : e;
+            }
+            int n = e != null ? Math.min(in.amount, e.amount) : all ? in.amount : 0;
+            if (n <= 0) {
+                continue;
+            }
+            FluidStack out = in.copy();
+            out.amount = n;
+            IAEFluidStack left = store.injectItems(AEApi.instance().storage().createFluidStack(out), Actionable.MODULATE, src);
+            int moved = n - (left == null ? 0 : (int) left.getStackSize());
+            if (moved <= 0) {
+                continue;                                     // the fluid storage is full
+            }
+            tank.drain(moved, true);
+            if (e != null) {
+                e.amount -= moved;
+                if (e.amount <= 0) {
+                    want.remove(e);
+                }
+            }
+            collectedMb = (int) Math.min((long) collectedMb + moved, Integer.MAX_VALUE);
+            took = true;
+        }
+        if (took) {
+            m.markDirty();
+        }
+        return took;
     }
 
     private static ItemStack scrapStack() {
@@ -1157,8 +1240,24 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
             }
         }
         t.setTag("Expected", el);
+        NBTTagList efl = new NBTTagList();
+        for (int d = 0; d < 6; d++) {
+            for (FluidStack f : expectedFluids.get(d)) {
+                NBTTagCompound c = f.writeToNBT(new NBTTagCompound());
+                c.setInteger("Dir", d);
+                efl.appendTag(c);
+            }
+        }
+        t.setTag("ExpectedFluids", efl);
+        int servedBits = 0;
+        for (int d = 0; d < 6; d++) {
+            servedBits |= served[d] ? 1 << d : 0;
+        }
+        t.setInteger("Served", servedBits);
+        t.setBoolean("Byproducts", byproducts);
         t.setIntArray("ScrapOwed", scrapOwed.clone());
         t.setInteger("Collected", collected);
+        t.setInteger("CollectedMb", collectedMb);
         if (node != null) {
             node.saveToNBT("node", t);
         } else if (nodeTag != null) {
@@ -1223,6 +1322,22 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
             scrapOwed[d] = so.length == 6 ? Math.max(0, so[d]) : 0;
         }
         collected = t.getInteger("Collected");
+        collectedMb = t.getInteger("CollectedMb");
+        byproducts = t.getBoolean("Byproducts");
+        int servedBits = t.getInteger("Served");
+        for (int d = 0; d < 6; d++) {
+            served[d] = (servedBits >> d & 1) != 0;
+            expectedFluids.get(d).clear();
+        }
+        NBTTagList efl = t.getTagList("ExpectedFluids", 10);
+        for (int i = 0; i < efl.tagCount(); i++) {
+            NBTTagCompound c = efl.getCompoundTagAt(i);
+            FluidStack f = FluidStack.loadFluidStackFromNBT(c);
+            int d = c.getInteger("Dir");
+            if (f != null && f.amount > 0 && d >= 0 && d < 6) {
+                expectedFluids.get(d).add(f);
+            }
+        }
         lastSide = t.hasKey("LastSide") ? Math.max(0, Math.min(5, t.getInteger("LastSide"))) : 5;
         java.util.Arrays.fill(tools, null);
         NBTTagList tl = t.getTagList("Tools", 10);
