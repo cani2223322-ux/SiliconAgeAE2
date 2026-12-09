@@ -47,6 +47,7 @@ saae.gw.feed.off=Сырьё: выкл
 saae.gw.noplant=Нет завода рядом
 saae.gw.plant=Завод: %s
 saae.gw.col.name=Вещество (вёдра)
+saae.gw.col.item=Изделие (шт.)
 saae.gw.col.plant=Завод
 saae.gw.col.order=Заказ
 saae.gw.col.me=В МЭ

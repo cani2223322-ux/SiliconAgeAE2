@@ -32,8 +32,8 @@ public class GuiFactoryGatewaySA extends GuiContainer {
     private final ContainerFactoryGatewaySA c;
     private int first;
 
-    public GuiFactoryGatewaySA(InventoryPlayer inv, TileFactoryGatewaySA tile) {
-        super(new ContainerFactoryGatewaySA(inv, tile));
+    public GuiFactoryGatewaySA(InventoryPlayer inv, TileFactoryGatewaySA tile, boolean oreMode) {
+        super(new ContainerFactoryGatewaySA(inv, tile, oreMode));
         c = (ContainerFactoryGatewaySA) inventorySlots;
         xSize = ContainerFactoryGatewaySA.W;
         ySize = ContainerFactoryGatewaySA.H;
@@ -74,9 +74,9 @@ public class GuiFactoryGatewaySA extends GuiContainer {
         GuiStyleSA.panel(guiLeft, guiTop, xSize, ySize);
         GuiStyleSA.field(guiLeft + ST_X, guiTop + ST_Y, ST_W, ST_H);
         if (c.oreMode()) {
-            slotGrid(ContainerFactoryGatewaySA.ORE_X, ContainerFactoryGatewaySA.ORE_Y, 1);
-            slotGrid(ContainerFactoryGatewaySA.INV_X, ContainerFactoryGatewaySA.INV_Y, 3);
-            slotGrid(ContainerFactoryGatewaySA.INV_X, ContainerFactoryGatewaySA.INV_Y + 58, 1);
+            slotGrid(ContainerFactoryGatewaySA.ORE_X, ContainerFactoryGatewaySA.SLOT_Y, ContainerFactoryGatewaySA.ORE_ROWS);
+            slotGrid(ContainerFactoryGatewaySA.INV_X, ContainerFactoryGatewaySA.SLOT_Y, 3);
+            slotGrid(ContainerFactoryGatewaySA.INV_X, ContainerFactoryGatewaySA.HOTBAR_Y, 1);
             return;
         }
         GuiStyleSA.field(guiLeft + LIST_X, guiTop + LIST_Y, LIST_W, ROWS * ROW_H);
@@ -101,7 +101,7 @@ public class GuiFactoryGatewaySA extends GuiContainer {
 
     private void slotGrid(int x, int y, int rows) {
         for (int row = 0; row < rows; row++) {
-            for (int col = 0; col < 9; col++) {
+            for (int col = 0; col < ContainerFactoryGatewaySA.SLOT_COLUMNS; col++) {
                 GuiStyleSA.field(guiLeft + x + col * 18 - 1, guiTop + y + row * 18 - 1, 18, 18);
             }
         }
@@ -140,12 +140,15 @@ public class GuiFactoryGatewaySA extends GuiContainer {
         fontRendererObj.drawString(plant == null ? "§c" + LangSAAE.tr("saae.gw.noplant") : "§b" + LangSAAE.tr("saae.gw.plant", plant), ST_X + 4,
                 ST_Y + 13, 0xFFFFFF);
         if (c.oreMode()) {
-            fontRendererObj.drawString(LangSAAE.tr("saae.gw.ore.title"), ContainerFactoryGatewaySA.ORE_X, 89, GuiStyleSA.LABEL);
-            fontRendererObj.drawSplitString(LangSAAE.tr("saae.gw.ore.help"), 15, 123, xSize - 30, GuiStyleSA.LABEL);
+            int slotY = ContainerFactoryGatewaySA.SLOT_Y;
+            fontRendererObj.drawString(LangSAAE.tr("saae.gw.ore.title"), ContainerFactoryGatewaySA.ORE_X, slotY - 12, GuiStyleSA.LABEL);
+            fontRendererObj.drawString(LangSAAE.tr("container.inventory"), ContainerFactoryGatewaySA.INV_X, slotY - 12, GuiStyleSA.LABEL);
+            fontRendererObj.drawSplitString(LangSAAE.tr("saae.gw.ore.help"), ContainerFactoryGatewaySA.ORE_X,
+                    slotY + ContainerFactoryGatewaySA.ORE_ROWS * 18 + 7, ContainerFactoryGatewaySA.SLOT_COLUMNS * 18 - 4, GuiStyleSA.LABEL);
             return;
         }
         int hx = LIST_X;
-        fontRendererObj.drawString(LangSAAE.tr("saae.gw.col.name"), hx + C_NAME, HEAD_Y, GuiStyleSA.LABEL);
+        fontRendererObj.drawString(LangSAAE.tr(c.itemLines() ? "saae.gw.col.item" : "saae.gw.col.name"), hx + C_NAME, HEAD_Y, GuiStyleSA.LABEL);
         fontRendererObj.drawString(LangSAAE.tr("saae.gw.col.plant"), hx + C_PLANT, HEAD_Y, GuiStyleSA.LABEL);
         fontRendererObj.drawString(LangSAAE.tr("saae.gw.col.order"), hx + C_ORDER, HEAD_Y, GuiStyleSA.LABEL);
         fontRendererObj.drawString(LangSAAE.tr("saae.gw.col.me"), hx + C_ME, HEAD_Y, GuiStyleSA.LABEL);

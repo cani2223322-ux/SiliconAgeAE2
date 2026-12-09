@@ -91,6 +91,7 @@ public final class SelfTestSAAE {
         ItemStack ore = new ItemStack(net.minecraft.init.Blocks.iron_ore, 20);
         oreGateway.setOreExample(0, ore);
         oreGateway.setOreExample(1, new ItemStack(Items.stick));
+        oreGateway.setOreExample(26, ore);
         net.minecraft.nbt.NBTTagCompound oreNbt = new net.minecraft.nbt.NBTTagCompound();
         oreGateway.writeToNBT(oreNbt);
         com.saae.tile.TileFactoryGatewaySA restored = new com.saae.tile.TileFactoryGatewaySA();
@@ -98,8 +99,21 @@ public final class SelfTestSAAE {
         ItemStack sample = restored.oreExample(0);
         restored.setOreExample(0, null);
         check(sample != null && sample.isItemEqual(ore) && sample.stackSize == 1 && ore.stackSize == 20
-                        && restored.oreExample(1) == null && restored.oreExample(0) == null,
+                        && restored.oreExample(1) == null && restored.oreExample(0) == null && ItemStack.areItemStacksEqual(sample, restored.oreExample(26)),
                 "ore filter stores only ore samples, preserves the real stack, survives NBT and can be cleared");
+        com.sc.tileentity.FactoryMeSC[] factories = {orePlant, metals, electronics, advancedElectronics,
+                new com.sc.tileentity.TileEntityFactoryChemSC(), new com.sc.tileentity.TileEntityFactoryChemAdvSC()};
+        net.minecraft.entity.player.InventoryPlayer inv = new net.minecraft.entity.player.InventoryPlayer(null);
+        int rightWindows = 0;
+        for (com.sc.tileentity.FactoryMeSC factory : factories) {
+            boolean oreWindow = com.saae.tile.TileFactoryGatewaySA.supportsOreFilter(factory);
+            com.saae.gui.ContainerFactoryGatewaySA container = new com.saae.gui.ContainerFactoryGatewaySA(inv, oreGateway, oreWindow);
+            boolean ordinaryOre = factory == orePlant;
+            if (oreWindow == ordinaryOre && container.inventorySlots.size() == (ordinaryOre ? 27 + 36 : 0)) {
+                rightWindows++;
+            }
+        }
+        check(rightWindows == factories.length, "all six plants open the correct gateway: 27 ore slots and inventory only at the ordinary ore plant");
         com.saae.tile.TileFactoryGatewaySA g = new com.saae.tile.TileFactoryGatewaySA();
         g.changeKeep(2, 10);
         g.changeKeep(2, -3);

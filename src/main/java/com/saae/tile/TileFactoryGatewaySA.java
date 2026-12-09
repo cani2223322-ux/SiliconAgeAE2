@@ -73,7 +73,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     static final double IDLE_POWER = 4.0;
     public static final int LINES_MAX = 32;
 
-    public static final int ORE_FILTER_SLOTS = 9;
+    public static final int ORE_FILTER_SLOTS = 27;
     private static final int ORE_BUFFER = 16, MAX_ITEM_ORDER = 4096;
     private final ItemStack[] oreFilter = new ItemStack[ORE_FILTER_SLOTS];
     private int nextOre;
@@ -143,7 +143,16 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     }
 
     public boolean oreMode() {
-        return plant instanceof TileEntityFactorySC && lines() == 0;
+        return supportsOreFilter(plant);
+    }
+
+    /** The server chooses the window before the client creates its container. */
+    public boolean hasOreFilterTarget() {
+        return supportsOreFilter(findPlant());
+    }
+
+    public static boolean supportsOreFilter(FactoryMeSC factory) {
+        return factory instanceof TileEntityFactorySC && factory.meLines() == 0;
     }
 
     public ItemStack oreExample(int slot) {

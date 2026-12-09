@@ -47,6 +47,7 @@ saae.gw.feed.off=Feed: off
 saae.gw.noplant=No plant next to it
 saae.gw.plant=Plant: %s
 saae.gw.col.name=Substance (buckets)
+saae.gw.col.item=Product (items)
 saae.gw.col.plant=Plant
 saae.gw.col.order=Order
 saae.gw.col.me=In ME

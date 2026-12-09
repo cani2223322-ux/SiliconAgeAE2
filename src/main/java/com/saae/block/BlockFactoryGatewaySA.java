@@ -44,7 +44,11 @@ public class BlockFactoryGatewaySA extends BlockContainer {
             return false;
         }
         if (!w.isRemote) {
-            p.openGui(SAAEMod.instance, ModSAAE.GUI_GATEWAY, w, x, y, z);
+            TileEntity tile = w.getTileEntity(x, y, z);
+            if (tile instanceof TileFactoryGatewaySA) {
+                int gui = ((TileFactoryGatewaySA) tile).hasOreFilterTarget() ? ModSAAE.GUI_GATEWAY_ORES : ModSAAE.GUI_GATEWAY;
+                p.openGui(SAAEMod.instance, gui, w, x, y, z);
+            }
         }
         return true;
     }

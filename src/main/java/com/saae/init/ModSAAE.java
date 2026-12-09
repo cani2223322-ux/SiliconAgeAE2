@@ -20,7 +20,7 @@ import net.minecraftforge.oredict.ShapedOreRecipe;
 /** The addon's blocks, items, tile entities, screens' ids and recipes. */
 public final class ModSAAE {
 
-    public static final int GUI_INTERFACE = 0, GUI_ENCODER = 1, GUI_GATEWAY = 2;
+    public static final int GUI_INTERFACE = 0, GUI_ENCODER = 1, GUI_GATEWAY = 2, GUI_GATEWAY_ORES = 3;
 
     public static final CreativeTabs TAB = new CreativeTabs(ReferenceSAAE.ASSETS) {
         @Override
