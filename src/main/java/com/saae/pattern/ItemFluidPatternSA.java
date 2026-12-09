@@ -81,7 +81,9 @@ public class ItemFluidPatternSA extends Item implements ICraftingPatternItem {
             list.add(LangSAAE.tr("saae.pattern.tip.empty"));
             return;
         }
-        if (d.source != null) {
+        if (d.isFactory()) {
+            list.add(LangSAAE.tr("saae.pattern.tip.factory"));
+        } else if (d.source != null) {
             list.add(LangSAAE.tr("saae.pattern.tip.machine", LangSAAE.tr(d.source)));
         }
         list.add(LangSAAE.tr("saae.pattern.tip.in"));

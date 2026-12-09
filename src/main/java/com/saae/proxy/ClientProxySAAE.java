@@ -21,6 +21,9 @@ public class ClientProxySAAE extends CommonProxySAAE {
         if (id == ModSAAE.GUI_ENCODER && te instanceof TileEncoderSA) {
             return new GuiEncoderSA(p.inventory, (TileEncoderSA) te);
         }
+        if (id == ModSAAE.GUI_GATEWAY && te instanceof com.saae.tile.TileFactoryGatewaySA) {
+            return new com.saae.gui.GuiFactoryGatewaySA(p.inventory, (com.saae.tile.TileFactoryGatewaySA) te);
+        }
         return null;
     }
 }

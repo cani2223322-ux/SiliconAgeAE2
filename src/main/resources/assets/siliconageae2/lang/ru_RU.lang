@@ -28,3 +28,29 @@ saae.gui.search.machine=Поиск машины
 saae.gui.search.recipe=Поиск рецепта
 saae.gui.defect.short=Брак %s%% — повторится сам
 saae.gui.gauge.empty=Жидкость к отправке: нет
+tile.siliconageae2.gateway.name=МЭ-шлюз завода
+tile.siliconageae2.gateway.tip=Управление химическим заводом через МЭ-сеть
+tile.siliconageae2.gateway.tip.more=Поставьте вплотную к любому блоку химического или улучшенного химического завода и к МЭ-сети (нужен канал).\nКаждое вещество завода появится в терминале как крафт «Капля: …» (1000 капель = 1 ведро) — закажите, и газ придёт в жидкостное хранилище.\nВ окне: «Держать в МЭ» — сколько вёдер вещества всегда держать в сети; подвоз сырья и воды из сети; режим «Только задания МЭ».\nБез МЭ-сети завод работает как обычно.
+item.siliconageae2.drop.name=Капля: %s
+saae.drop.tip=§71 капля = 1 mB. В хранилище МЭ сама становится жидкостью.
+saae.pattern.tip.factory=§7Линия завода (МЭ-шлюз)
+saae.gw.mode.normal=Режим: обычная работа + задания МЭ
+saae.gw.mode.me=Режим: только задания МЭ
+saae.gw.feed.on=Подвоз сырья: вкл
+saae.gw.feed.off=Подвоз сырья: выкл
+saae.gw.noplant=Рядом нет химического завода
+saae.gw.plant=Завод: %s
+saae.gw.col.name=Вещество (вёдра)
+saae.gw.col.plant=Завод
+saae.gw.col.order=Заказ
+saae.gw.col.me=В МЭ
+saae.gw.col.keep=Держать
+saae.gw.keep.off=нет
+saae.gw.tip.plant=§7На заводе: §f%s mB
+saae.gw.tip.order=§7Заказ МЭ в работе: §e%s mB
+saae.gw.tip.me=§7В МЭ-сети: §a%s mB
+saae.gw.tip.keep=§7Держать в МЭ: §f%s вёдер
+saae.gw.tip.nokeep=§7Запас в МЭ не держится
+saae.gw.tip.how=«−»/«+» — ведро, с Shift — 10 вёдер
+saae.gw.empty=Поставьте шлюз вплотную к химическому заводу.item.siliconageae2.token.name=Заказ МЭ-шлюза
+saae.token.tip=§7Служебный: МЭ-шлюз завода берёт его на каждый заказ ведра. Сеть видит их всегда; вынутый — бесполезен, положите обратно.

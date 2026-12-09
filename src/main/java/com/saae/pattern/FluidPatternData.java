@@ -72,8 +72,20 @@ public final class FluidPatternData {
         return out;
     }
 
+    /** A Factory Gateway's line ("factory:" + the product's fluid name): no inputs - the plant has its own store; drops out. */
+    public static final String FACTORY = "factory:";
+
+    public boolean isFactory() {
+        return source != null && source.startsWith(FACTORY);
+    }
+
+    /** The product's fluid name of a factory line (null - not one). */
+    public String factoryFluid() {
+        return isFactory() ? source.substring(FACTORY.length()) : null;
+    }
+
     public boolean valid() {
-        return (!inputs.isEmpty() || !fluids.isEmpty()) && !outputs.isEmpty()
+        return (!inputs.isEmpty() || !fluids.isEmpty() || isFactory()) && !outputs.isEmpty()
                 && inputs.size() <= MAX_IN && fluids.size() <= MAX_FLUIDS && outputs.size() <= MAX_OUT;
     }
 

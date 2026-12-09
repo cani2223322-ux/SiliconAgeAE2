@@ -47,12 +47,40 @@ public final class SelfTestSAAE {
             patternData();
             coreRecipes();
             insertion();
+            gateway();
         } catch (Throwable t) {
             failed++;
             System.out.println("[SAAE-TEST] FAIL crashed: " + t);
             t.printStackTrace(System.out);
         }
         System.out.println("[SAAE-TEST] SUMMARY passed=" + passed + " failed=" + failed);
+    }
+
+    /** The ME Factory Gateway: drops, a line's crafting option, its settings kept in NBT. */
+    private static void gateway() {
+        net.minecraftforge.fluids.Fluid ox = com.sc.init.ModFluids.oxygen;
+        ItemStack d = com.saae.item.ItemFluidDropSA.of(ox, 1000);
+        check(ModSAAE.gateway != null && ModSAAE.drop != null && d.stackSize == 1000 && com.saae.item.ItemFluidDropSA.fluidOf(d) == ox
+                && com.saae.item.ItemFluidDropSA.fluidOf(new ItemStack(Items.coal)) == null,
+                "gateway and drop registered; a drop knows its fluid (" + d.getDisplayName() + ")");
+        com.saae.pattern.FluidPatternDetails det = com.saae.tile.TileFactoryGatewaySA.lineOption(ox);
+        FluidPatternData back = det == null ? null : FluidPatternData.read(det.getPattern());
+        check(det != null && det.getInputs().length == 1 && com.saae.item.ItemFluidDropSA.isToken(det.getInputs()[0].getItemStack()) && det.getOutputs().length == 1 && det.getOutputs()[0].getStackSize() == 1000
+                && back != null && back.isFactory() && ox.getName().equals(back.factoryFluid())
+                && det.equals(com.saae.tile.TileFactoryGatewaySA.lineOption(ox)),
+                "a plant line's crafting option: an order token in, a bucket of drops out, read back as a factory line");
+        com.saae.tile.TileFactoryGatewaySA g = new com.saae.tile.TileFactoryGatewaySA();
+        g.changeKeep(2, 10);
+        g.changeKeep(2, -3);
+        g.changeKeep(3, -5);
+        g.toggleMode();
+        g.toggleFeed();
+        net.minecraft.nbt.NBTTagCompound t = new net.minecraft.nbt.NBTTagCompound();
+        g.writeToNBT(t);
+        com.saae.tile.TileFactoryGatewaySA g2 = new com.saae.tile.TileFactoryGatewaySA();
+        g2.readFromNBT(t);
+        check(g2.keep(2) == 7 && g2.keep(3) == 0 && g2.mode == com.saae.tile.TileFactoryGatewaySA.MODE_ME_ONLY && !g2.feed,
+                "gateway keeps its stock, mode and feeding in NBT (keep " + g2.keep(2) + ")");
     }
 
     private static void registry() {

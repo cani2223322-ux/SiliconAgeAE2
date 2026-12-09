@@ -39,6 +39,9 @@ public class CommonProxySAAE implements IGuiHandler {
         if (id == ModSAAE.GUI_ENCODER && te instanceof TileEncoderSA) {
             return new ContainerEncoderSA(p.inventory, (TileEncoderSA) te);
         }
+        if (id == ModSAAE.GUI_GATEWAY && te instanceof com.saae.tile.TileFactoryGatewaySA) {
+            return new com.saae.gui.ContainerFactoryGatewaySA(p.inventory, (com.saae.tile.TileFactoryGatewaySA) te);
+        }
         return null;
     }
 

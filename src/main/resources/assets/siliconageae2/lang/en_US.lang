@@ -28,3 +28,29 @@ saae.gui.search.machine=Search machines
 saae.gui.search.recipe=Search recipes
 saae.gui.defect.short=Defect %s%% - re-sent by itself
 saae.gui.gauge.empty=Fluid to send: none
+tile.siliconageae2.gateway.name=ME Factory Gateway
+tile.siliconageae2.gateway.tip=Runs a Chemical Plant from the ME network
+tile.siliconageae2.gateway.tip.more=Place it against any block of a Chemical or Improved Chemical Plant and the ME network (needs a channel).\nEach of the plant's substances shows up in the terminal as a craftable "Drop: ..." (1000 drops = 1 bucket) - order it and the gas arrives in the fluid storage.\nIn the screen: "Keep" - buckets to always hold in the network; feeding materials and water from the network; mode "ME jobs only".\nWithout a network the plant works as usual.
+item.siliconageae2.drop.name=Drop: %s
+saae.drop.tip=§71 drop = 1 mB. Turns back into the fluid in ME storage.
+saae.pattern.tip.factory=§7Plant line (ME Factory Gateway)
+saae.gw.mode.normal=Mode: normal work + ME jobs
+saae.gw.mode.me=Mode: ME jobs only
+saae.gw.feed.on=Feed materials: on
+saae.gw.feed.off=Feed materials: off
+saae.gw.noplant=No Chemical Plant next to it
+saae.gw.plant=Plant: %s
+saae.gw.col.name=Substance (buckets)
+saae.gw.col.plant=Plant
+saae.gw.col.order=Order
+saae.gw.col.me=In ME
+saae.gw.col.keep=Keep
+saae.gw.keep.off=off
+saae.gw.tip.plant=§7In the plant: §f%s mB
+saae.gw.tip.order=§7ME order in progress: §e%s mB
+saae.gw.tip.me=§7In the ME network: §a%s mB
+saae.gw.tip.keep=§7Keep in ME: §f%s buckets
+saae.gw.tip.nokeep=§7No stock kept in ME
+saae.gw.tip.how=-/+ one bucket, with Shift ten
+saae.gw.empty=Place the gateway against a Chemical Plant.item.siliconageae2.token.name=Gateway Order
+saae.token.tip=§7Internal: the ME Factory Gateway takes one per bucket ordered. The network always has them; one taken out is useless - put it back.
