@@ -117,6 +117,54 @@ public final class CoreRecipesSA {
         l.add(s);
     }
 
+    /** The tools the recipe a pattern was written from keeps in the machine (empty: none, or not one of the core's recipes). */
+    public static List<ItemStack> toolsFor(FluidPatternData d) {
+        if (d == null || d.source == null || !d.source.startsWith("sc.machine.")) {
+            return Collections.emptyList();
+        }
+        MachineType t;
+        try {
+            t = MachineType.valueOf(d.source.substring("sc.machine.".length()).toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            return Collections.emptyList();
+        }
+        for (MachineRecipe r : recipes(t)) {
+            if (same(pattern(r, d.runs), d)) {
+                return tools(r);
+            }
+        }
+        return Collections.emptyList();
+    }
+
+    static boolean same(FluidPatternData a, FluidPatternData b) {
+        return sameItems(a.inputs, b.inputs) && sameItems(a.outputs, b.outputs) && sameFluids(a.fluids, b.fluids);
+    }
+
+    private static boolean sameItems(List<ItemStack> a, List<ItemStack> b) {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (int i = 0; i < a.size(); i++) {
+            ItemStack x = a.get(i), y = b.get(i);
+            if (!x.isItemEqual(y) || !ItemStack.areItemStackTagsEqual(x, y) || x.stackSize != y.stackSize) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean sameFluids(List<FluidStack> a, List<FluidStack> b) {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (int i = 0; i < a.size(); i++) {
+            if (!a.get(i).isFluidEqual(b.get(i)) || a.get(i).amount != b.get(i).amount) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** The tools a recipe keeps in the machine (shown in the encoder: put them in the machine yourself). */
     public static List<ItemStack> tools(MachineRecipe r) {
         List<ItemStack> out = new ArrayList<ItemStack>();

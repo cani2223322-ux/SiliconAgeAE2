@@ -107,6 +107,9 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         if (worldObj.getTotalWorldTime() % WATCH_EVERY == 0 && (!watches.isEmpty() || !repeats.isEmpty())) {
             checkDefects();
         }
+        if (worldObj.getTotalWorldTime() % WATCH_EVERY == 10 && online()) {
+            checkTools();
+        }
     }
 
     public void setOwner(EntityPlayer p) {
@@ -288,6 +291,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         jobMb = mbOf(sendFluids);
         sendTo = target;
         watch(target, ((FluidPatternDetails) pattern).data);
+        keepTools(target, ((FluidPatternDetails) pattern).data);
         markDirty();
         pushOut();                                            // right away, no need to wait for the tick
         return true;
@@ -386,6 +390,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
             }
             if (oldest(dir) == null && !hasRepeat(dir)) {
                 seenRuns[dir] = -1;
+                tools[dir] = null;                            // its jobs are done: its tools are the player's again
             }
         }
         if (!repeats.isEmpty() && !isBusy() && online()) {
@@ -413,6 +418,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
 
     private void forget(int dir) {
         seenRuns[dir] = -1;
+        tools[dir] = null;
         for (int i = watches.size() - 1; i >= 0; i--) {
             if (watches.get(i).dir == dir) {
                 watches.remove(i);
@@ -475,6 +481,165 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         sendTo = r.dir;
         markDirty();
         pushOut();
+    }
+
+    // ---- tools: a worn-out tool in a machine is replaced from the network, or crafted ----
+
+    /** Per side: the tools its jobs' recipes keep in the machine (null - none watched). */
+    private final ItemStack[][] tools = new ItemStack[6][];
+    /** A tool worn this far (of its uses) gets a fresh one ready in the network. */
+    static final float SPARE_AT = 0.95F;
+    /** A crafting job for a tool is not asked again sooner than this (ticks). */
+    static final int CRAFT_AGAIN = 1200;
+    /** The screen: the tool waited for (item id, -1 none) and why - TOOL_NONE (none in the network, no crafting), TOOL_CRAFTING. */
+    public int toolWaitId = -1, toolState;
+    public static final int TOOL_OK = 0, TOOL_NONE = 1, TOOL_CRAFTING = 2;
+    private java.util.concurrent.Future<appeng.api.networking.crafting.ICraftingJob> toolJob;
+    private ItemStack toolAsked;
+    private long toolAskedAt = -CRAFT_AGAIN;
+    private boolean toolFailed;
+
+    /** A job went to the machine on side `dir`: the tools its recipe keeps there are looked after. */
+    void keepTools(int dir, FluidPatternData d) {
+        if (machineAt(dir) == null) {
+            return;
+        }
+        List<ItemStack> l = com.saae.pattern.CoreRecipesSA.toolsFor(d);
+        if (l.isEmpty()) {
+            return;
+        }
+        List<ItemStack> all = new ArrayList<ItemStack>();
+        if (tools[dir] != null) {
+            java.util.Collections.addAll(all, tools[dir]);
+        }
+        for (ItemStack t : l) {
+            boolean have = false;
+            for (ItemStack a : all) {
+                have |= a.getItem() == t.getItem();
+            }
+            if (!have) {
+                ItemStack fresh = t.copy();
+                fresh.stackSize = 1;
+                if (fresh.getItemDamage() == net.minecraftforge.oredict.OreDictionary.WILDCARD_VALUE) {
+                    fresh.setItemDamage(0);
+                }
+                all.add(fresh);
+            }
+        }
+        tools[dir] = all.toArray(new ItemStack[all.size()]);
+        checkTools();
+    }
+
+    /** Each watched machine has each of its tools: one gone (worn out) - a fresh one from the network, or crafted; nearly worn - one crafted ahead. */
+    void checkTools() {
+        IGrid g = node == null ? null : node.getGrid();
+        IStorageGrid sg = g == null ? null : (IStorageGrid) g.getCache(IStorageGrid.class);
+        if (sg == null) {
+            return;
+        }
+        pollToolJob(g);
+        IMEMonitor<IAEItemStack> items = sg.getItemInventory();
+        MachineSource src = new MachineSource(this);
+        int waitId = -1, state = TOOL_OK;
+        for (int dir = 0; dir < 6; dir++) {
+            com.sc.tileentity.TileEntityMachineSC m = tools[dir] == null ? null : machineAt(dir);
+            if (m == null) {
+                tools[dir] = null;
+                continue;
+            }
+            for (ItemStack t : tools[dir]) {
+                ItemStack in = toolIn(m, t);
+                if (in != null) {
+                    int max = in.getMaxDamage();
+                    if (max > 0 && in.getItemDamage() >= max * SPARE_AT && inNetwork(items, t) <= 0) {
+                        askCraft(g, t, src);                 // nearly worn: have the next one ready
+                    }
+                    continue;
+                }
+                IAEItemStack got = items.extractItems(AEApi.instance().storage().createItemStack(t), Actionable.MODULATE, src);
+                if (got != null && got.getStackSize() > 0) {
+                    ItemStack s = got.getItemStack();
+                    s.stackSize = (int) got.getStackSize();
+                    insert(m, ForgeDirection.getOrientation(dir).getOpposite(), s);
+                    if (s.stackSize > 0) {                    // no room in the machine: back
+                        items.injectItems(AEApi.instance().storage().createItemStack(s), Actionable.MODULATE, src);
+                        waitId = net.minecraft.item.Item.getIdFromItem(t.getItem());
+                        state = TOOL_NONE;
+                    }
+                    continue;
+                }
+                waitId = net.minecraft.item.Item.getIdFromItem(t.getItem());
+                state = askCraft(g, t, src) ? TOOL_CRAFTING : TOOL_NONE;
+            }
+        }
+        if (waitId != toolWaitId || state != toolState) {
+            toolWaitId = waitId;
+            toolState = state;
+            markDirty();
+        }
+    }
+
+    /** The machine's tool of this kind (any wear), null - none. */
+    private static ItemStack toolIn(IInventory m, ItemStack t) {
+        for (int i = 0; i < m.getSizeInventory(); i++) {
+            ItemStack s = m.getStackInSlot(i);
+            if (s != null && s.getItem() == t.getItem()) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    private static long inNetwork(IMEMonitor<IAEItemStack> items, ItemStack t) {
+        IAEItemStack a = items.getStorageList().findPrecise(AEApi.instance().storage().createItemStack(t));
+        return a == null ? 0 : a.getStackSize();
+    }
+
+    /** One tool asked of AE2's autocrafting (the result goes into the network); @return it is (being) crafted. */
+    private boolean askCraft(IGrid g, ItemStack t, MachineSource src) {
+        appeng.api.networking.crafting.ICraftingGrid cg = (appeng.api.networking.crafting.ICraftingGrid) g.getCache(
+                appeng.api.networking.crafting.ICraftingGrid.class);
+        IAEItemStack a = AEApi.instance().storage().createItemStack(t);
+        a.setStackSize(1);
+        boolean same = toolAsked != null && toolAsked.isItemEqual(t);
+        if (cg.isRequesting(a) || same && toolJob != null) {
+            return true;
+        }
+        if (same && worldObj.getTotalWorldTime() - toolAskedAt < CRAFT_AGAIN) {
+            return !toolFailed;                               // asked a minute ago: crafting, or its ingredients were short
+        }
+        if (toolJob != null || cg.getCraftingFor(a, null, 0, worldObj).isEmpty()) {
+            return false;                                     // no pattern for it (or another tool's plan is being made)
+        }
+        toolAsked = t.copy();
+        toolAskedAt = worldObj.getTotalWorldTime();
+        toolFailed = false;
+        toolJob = cg.beginCraftingJob(worldObj, g, src, a, new appeng.api.networking.crafting.ICraftingCallback() {
+            @Override
+            public void calculationComplete(appeng.api.networking.crafting.ICraftingJob job) {
+            }
+        });
+        return true;
+    }
+
+    /** The tool's crafting plan is ready: started if all its ingredients are there (a plan with some missing is dropped). */
+    private void pollToolJob(IGrid g) {
+        if (toolJob == null || !toolJob.isDone()) {
+            return;
+        }
+        try {
+            appeng.api.networking.crafting.ICraftingJob job = toolJob.get();
+            if (job != null && !job.isSimulation()) {
+                ((appeng.api.networking.crafting.ICraftingGrid) g.getCache(appeng.api.networking.crafting.ICraftingGrid.class))
+                        .submitJob(job, null, null, false, new MachineSource(this));
+            } else {
+                toolAskedAt = worldObj.getTotalWorldTime();    // can't be made now: asked again later
+                toolFailed = true;
+            }
+        } catch (Exception e) {
+            toolFailed = true;                                // the plan failed: asked again later
+        }
+        toolJob = null;
     }
 
     private static NBTTagList writeWatches(List<Watch> l) {
@@ -542,25 +707,58 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
      * (a simulated fill) and has a slot for every item. -1 if there is none.
      */
     int target(List<FluidStack> fluids, InventoryCrafting table) {
-        for (ForgeDirection d : ForgeDirection.VALID_DIRECTIONS) {
-            TileEntity te = neighbour(d);
-            if (te == null) {
-                continue;
-            }
-            ForgeDirection face = d.getOpposite();
-            boolean ok = true;
-            for (FluidStack f : fluids) {
-                ok &= te instanceof IFluidHandler && ((IFluidHandler) te).fill(face, f.copy(), false) > 0;
-            }
-            for (int i = 0; i < table.getSizeInventory() && ok; i++) {
-                ItemStack s = table.getStackInSlot(i);
-                ok = s == null || te instanceof IInventory && hasSlotFor((IInventory) te, face, s);
-            }
-            if (ok && (te instanceof IInventory || te instanceof IFluidHandler)) {
-                return d.ordinal();
+        int best = -1, bestLoad = Integer.MAX_VALUE;
+        for (int k = 0; k < 6; k++) {                         // the least loaded of those that take it; ties - in turn
+            int dir = (lastSide + 1 + k) % 6;
+            if (takes(ForgeDirection.getOrientation(dir), fluids, table)) {
+                int load = load(dir);
+                if (load < bestLoad) {
+                    best = dir;
+                    bestLoad = load;
+                }
             }
         }
-        return -1;
+        if (best >= 0) {
+            lastSide = best;
+        }
+        return best;
+    }
+
+    /** The side the last job went to (the next tie goes past it). */
+    private int lastSide = 5;
+
+    /** Runs sent to the machine on side `dir` and not finished yet (watched core machines; others - 0). */
+    public int load(int dir) {
+        int n = 0;
+        for (Watch w : watches) {
+            n += w.dir == dir ? w.left : 0;
+        }
+        for (Watch w : repeats) {
+            n += w.dir == dir ? 1 : 0;
+        }
+        com.sc.tileentity.TileEntityMachineSC m = tools[dir] == null ? null : machineAt(dir);
+        for (int i = 0; m != null && i < tools[dir].length; i++) {
+            n += toolIn(m, tools[dir][i]) == null ? 1000 : 0;    // it waits for a tool: the others go first
+        }
+        return n;
+    }
+
+    /** The neighbour on `d` takes the whole job: every fluid (a simulated fill) and a slot for every item. */
+    private boolean takes(ForgeDirection d, List<FluidStack> fluids, InventoryCrafting table) {
+        TileEntity te = neighbour(d);
+        if (te == null) {
+            return false;
+        }
+        ForgeDirection face = d.getOpposite();
+        boolean ok = true;
+        for (FluidStack f : fluids) {
+            ok &= te instanceof IFluidHandler && ((IFluidHandler) te).fill(face, f.copy(), false) > 0;
+        }
+        for (int i = 0; i < table.getSizeInventory() && ok; i++) {
+            ItemStack s = table.getStackInSlot(i);
+            ok = s == null || te instanceof IInventory && hasSlotFor((IInventory) te, face, s);
+        }
+        return ok && (te instanceof IInventory || te instanceof IFluidHandler);
     }
 
     private TileEntity neighbour(ForgeDirection d) {
@@ -811,6 +1009,16 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         t.setIntArray("SeenRuns", seenRuns);
         t.setIntArray("SeenDefects", seenDefects);
         t.setInteger("RepeatsDone", repeatsDone);
+        t.setInteger("LastSide", lastSide);
+        NBTTagList tl = new NBTTagList();
+        for (int d = 0; d < 6; d++) {
+            for (int i = 0; tools[d] != null && i < tools[d].length; i++) {
+                NBTTagCompound c = tools[d][i].writeToNBT(new NBTTagCompound());
+                c.setInteger("Dir", d);
+                tl.appendTag(c);
+            }
+        }
+        t.setTag("Tools", tl);
         if (node != null) {
             node.saveToNBT("node", t);
         } else if (nodeTag != null) {
@@ -857,6 +1065,20 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
             seenDefects[i] = sd.length == 6 ? sd[i] : 0;
         }
         repeatsDone = t.getInteger("RepeatsDone");
+        lastSide = t.hasKey("LastSide") ? Math.max(0, Math.min(5, t.getInteger("LastSide"))) : 5;
+        java.util.Arrays.fill(tools, null);
+        NBTTagList tl = t.getTagList("Tools", 10);
+        for (int i = 0; i < tl.tagCount(); i++) {
+            NBTTagCompound c = tl.getCompoundTagAt(i);
+            ItemStack s = ItemStack.loadItemStackFromNBT(c);
+            int d = c.getInteger("Dir");
+            if (s != null && d >= 0 && d < 6) {
+                ItemStack[] old = tools[d] == null ? new ItemStack[0] : tools[d];
+                ItemStack[] grown = java.util.Arrays.copyOf(old, old.length + 1);
+                grown[old.length] = s;
+                tools[d] = grown;
+            }
+        }
         if (t.hasKey("node")) {
             nodeTag = new NBTTagCompound();
             nodeTag.setTag("node", t.getTag("node"));

@@ -131,6 +131,17 @@ public final class SelfTestSAAE {
             gasOnly |= r.outputs == null || r.outputs.length == 0;
         }
         check(cvd, "CVD: trichlorosilane + hydrogen x3 -> silicon x3, both gases in the pattern");
+        boolean toolsBack = false;
+        for (MachineRecipe r : CoreRecipesSA.recipes(MachineType.WIRE_SAW)) {
+            List<ItemStack> want = CoreRecipesSA.tools(r);
+            ItemStack p = new ItemStack(ModSAAE.fluidPattern);
+            CoreRecipesSA.pattern(r, 4).write(p);
+            List<ItemStack> got = CoreRecipesSA.toolsFor(FluidPatternData.read(p));
+            toolsBack |= !want.isEmpty() && got.size() == want.size() && got.get(0).getItem() == want.get(0).getItem();
+        }
+        check(toolsBack, "a written wire saw pattern (x4) finds its recipe's tool again - the interface keeps it in the machine");
+        com.saae.tile.TilePatternInterfaceSA ti = new com.saae.tile.TilePatternInterfaceSA();
+        check(ti.load(0) == 0 && ti.load(3) == 0, "an idle interface has no runs on any side (jobs go to the least loaded machine)");
         boolean runs = false;
         for (MachineRecipe r : CoreRecipesSA.recipes(MachineType.CVD_CHAMBER)) {
             ItemStack p = new ItemStack(ModSAAE.fluidPattern);

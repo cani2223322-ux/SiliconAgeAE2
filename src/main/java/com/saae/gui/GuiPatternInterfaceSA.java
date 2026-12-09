@@ -145,6 +145,12 @@ public class GuiPatternInterfaceSA extends GuiContainer {
         } else if (c.repeats > 0) {
             out.add("§6" + LangSAAE.tr("saae.gui.repeats", c.repeats));
         }
+        net.minecraft.item.Item tool = c.toolId < 0 ? null : net.minecraft.item.Item.getItemById(c.toolId);
+        if (tool != null && c.toolState != TilePatternInterfaceSA.TOOL_OK) {
+            String name = new net.minecraft.item.ItemStack(tool).getDisplayName();
+            out.add((c.toolState == TilePatternInterfaceSA.TOOL_CRAFTING ? "§e" : "§c")
+                    + LangSAAE.tr(c.toolState == TilePatternInterfaceSA.TOOL_CRAFTING ? "saae.gui.tool.crafting" : "saae.gui.tool.none", name));
+        }
         return out;
     }
 }
