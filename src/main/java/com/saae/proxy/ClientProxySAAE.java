@@ -1,0 +1,26 @@
+package com.saae.proxy;
+
+import com.saae.gui.GuiEncoderSA;
+import com.saae.gui.GuiPatternInterfaceSA;
+import com.saae.init.ModSAAE;
+import com.saae.tile.TileEncoderSA;
+import com.saae.tile.TilePatternInterfaceSA;
+
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.world.World;
+
+public class ClientProxySAAE extends CommonProxySAAE {
+
+    @Override
+    public Object getClientGuiElement(int id, EntityPlayer p, World w, int x, int y, int z) {
+        TileEntity te = w.getTileEntity(x, y, z);
+        if (id == ModSAAE.GUI_INTERFACE && te instanceof TilePatternInterfaceSA) {
+            return new GuiPatternInterfaceSA(p.inventory, (TilePatternInterfaceSA) te);
+        }
+        if (id == ModSAAE.GUI_ENCODER && te instanceof TileEncoderSA) {
+            return new GuiEncoderSA(p.inventory, (TileEncoderSA) te);
+        }
+        return null;
+    }
+}

@@ -1,0 +1,37 @@
+# Silicon Age: AE2 + EC2 Compatibility
+
+![Minecraft 1.7.10](https://img.shields.io/badge/Minecraft-1.7.10-green) ![Forge 10.13.4.1614](https://img.shields.io/badge/Forge-10.13.4.1614-orange) ![Status: alpha](https://img.shields.io/badge/status-alpha-orange)
+
+**[Русский](#русский) | [English](#english)**
+
+---
+
+## Русский
+
+Аддон к моду [Silicon Age](https://github.com/cani2223322-ux/SiliconAge) для Minecraft 1.7.10: автокрафт Applied Energistics 2 для машин Silicon Age, которым нужны газы и жидкости.
+
+Шаблон AE2 хранит только предметы, поэтому машину с водородом или аргоном через обычный МЭ-интерфейс не автоматизировать. Аддон добавляет:
+
+- **Шаблон с жидкостями** — предметы, газы и жидкости в точном количестве (mB) и результат.
+- **Кодировщик шаблонов с жидкостями** — выбираете машину Silicon Age и её рецепт, множитель (до ×16) — шаблон пишется сам. Инструменты (алмазная проволока, фотошаблон…) в шаблон не входят: они остаются в машине.
+- **Улучшенный МЭ-интерфейс шаблонов** — по заданию AE2 берёт газы и жидкости из жидкостного хранилища (Extra Cells 2) и отдаёт соседней машине вместе с предметами. Не хватает жидкости — задание ждёт, а в окне видно, чего нет.
+
+Готовые предметы возвращаются в сеть как обычно — трубами в МЭ-интерфейс или шиной импорта.
+
+**Нужно:** Silicon Age, Applied Energistics 2 rv3-beta-6, для хранения жидкостей — Extra Cells 2.
+
+> ⚠️ **Альфа-версия 0.1.0.** Ещё не обкатана в игре.
+
+## English
+
+An addon to [Silicon Age](https://github.com/cani2223322-ux/SiliconAge) for Minecraft 1.7.10: Applied Energistics 2 autocrafting for Silicon Age machines that take gases and fluids.
+
+- **Fluid Pattern** — items, gases and fluids in exact mB, and the result.
+- **Fluid Pattern Encoder** — pick a Silicon Age machine and its recipe, a multiplier (up to ×16), and the pattern is written. Tools (diamond wire, photomask…) are not in the pattern: they stay in the machine.
+- **Improved ME Pattern Interface** — on an AE2 job it takes the gases and fluids from the fluid storage (Extra Cells 2) and hands them to the machine next to it with the items. While a fluid is short the job waits, and the screen shows what is missing.
+
+**Requires:** Silicon Age, Applied Energistics 2 rv3-beta-6, Extra Cells 2 for fluid storage.
+
+## License
+
+© 2026 Aleksandr. See [LICENSE](LICENSE).

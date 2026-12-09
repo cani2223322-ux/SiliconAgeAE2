@@ -1,0 +1,601 @@
+package com.saae.tile;
+
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+
+import com.saae.init.ModSAAE;
+import com.saae.pattern.FluidPatternData;
+import com.saae.pattern.FluidPatternDetails;
+import com.saae.pattern.ItemFluidPatternSA;
+
+import appeng.api.AEApi;
+import appeng.api.config.Actionable;
+import appeng.api.networking.GridFlags;
+import appeng.api.networking.GridNotification;
+import appeng.api.networking.IGrid;
+import appeng.api.networking.IGridBlock;
+import appeng.api.networking.IGridHost;
+import appeng.api.networking.IGridNode;
+import appeng.api.networking.crafting.ICraftingPatternDetails;
+import appeng.api.networking.crafting.ICraftingProvider;
+import appeng.api.networking.crafting.ICraftingProviderHelper;
+import appeng.api.networking.events.MENetworkCraftingPatternChange;
+import appeng.api.networking.security.IActionHost;
+import appeng.api.networking.security.MachineSource;
+import appeng.api.networking.storage.IStorageGrid;
+import appeng.api.storage.IMEMonitor;
+import appeng.api.storage.data.IAEFluidStack;
+import appeng.api.util.AECableType;
+import appeng.api.util.AEColor;
+import appeng.api.util.DimensionalCoord;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.inventory.IInventory;
+import net.minecraft.inventory.ISidedInventory;
+import net.minecraft.inventory.InventoryCrafting;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraftforge.common.util.ForgeDirection;
+import net.minecraftforge.fluids.FluidRegistry;
+import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fluids.IFluidHandler;
+
+/**
+ * The Improved ME Pattern Interface: an AE2 crafting provider for Fluid Patterns. When AE2 pushes a job it
+ * takes the pattern's fluids (exact mB) out of the ME fluid storage - or refuses the job while any is short,
+ * and AE2 tries again later - and puts the items AE2 handed over and the fluids in its send buffer. The buffer
+ * goes out into the blocks around it that are not part of the ME network: items into inventories, fluids into
+ * fluid handlers (a factory's item hatch and fluid hatch may be two different neighbours). The next job is
+ * taken once the buffer is empty.
+ */
+public class TilePatternInterfaceSA extends TileEntity implements IInventory, IGridBlock, IActionHost, ICraftingProvider {
+
+    public static final int PATTERN_SLOTS = 9;
+    /** Ticks between pushes into the neighbours. */
+    static final int PUSH_EVERY = 5;
+    static final double IDLE_POWER = 2.0;
+
+    private final ItemStack[] patterns = new ItemStack[PATTERN_SLOTS];
+    /** What is still to go out to the machine. */
+    private final List<ItemStack> sendItems = new ArrayList<ItemStack>();
+    private final List<FluidStack> sendFluids = new ArrayList<FluidStack>();
+    /** The neighbour the buffered job goes to (a ForgeDirection ordinal), -1 none. */
+    private int sendTo = -1;
+    /** The last push found no machine next to it that takes the job (shown in the screen). */
+    public boolean noMachine;
+    private IGridNode node;
+    private NBTTagCompound nodeTag;
+    private int ownerId = -1;
+    /** The last job refused for a short fluid (shown in the screen): the fluid and the mB that were missing. */
+    public String shortFluid;
+    public int shortAmount;
+    private boolean patternsChanged;
+
+    // ---- the grid ----
+
+    @Override
+    public void updateEntity() {
+        if (worldObj == null || worldObj.isRemote) {
+            return;
+        }
+        if (node == null) {
+            node = AEApi.instance().createGridNode(this);
+            if (nodeTag != null) {
+                node.loadFromNBT("node", nodeTag);
+                nodeTag = null;
+            }
+            if (ownerId >= 0) {
+                node.setPlayerID(ownerId);
+            }
+            node.updateState();
+        }
+        if (patternsChanged) {
+            patternsChanged = false;
+            IGrid g = node.getGrid();
+            if (g != null) {
+                g.postEvent(new MENetworkCraftingPatternChange(this, node));
+            }
+        }
+        if (worldObj.getTotalWorldTime() % PUSH_EVERY == 0 && !(sendItems.isEmpty() && sendFluids.isEmpty())) {
+            pushOut();
+        }
+    }
+
+    public void setOwner(EntityPlayer p) {
+        ownerId = AEApi.instance().registries().players().getID(p);
+        if (node != null) {
+            node.setPlayerID(ownerId);
+        }
+    }
+
+    private void destroyNode() {
+        if (node != null) {
+            node.destroy();
+            node = null;
+        }
+    }
+
+    @Override
+    public void invalidate() {
+        super.invalidate();
+        destroyNode();
+    }
+
+    @Override
+    public void onChunkUnload() {
+        super.onChunkUnload();
+        destroyNode();
+    }
+
+    @Override
+    public IGridNode getGridNode(ForgeDirection dir) {
+        return node;
+    }
+
+    @Override
+    public IGridNode getActionableNode() {
+        return node;
+    }
+
+    @Override
+    public AECableType getCableConnectionType(ForgeDirection dir) {
+        return AECableType.SMART;
+    }
+
+    @Override
+    public void securityBreak() {
+        worldObj.func_147480_a(xCoord, yCoord, zCoord, true);    // destroyBlock, with drops
+    }
+
+    @Override
+    public double getIdlePowerUsage() {
+        return IDLE_POWER;
+    }
+
+    @Override
+    public EnumSet<GridFlags> getFlags() {
+        return EnumSet.of(GridFlags.REQUIRE_CHANNEL);
+    }
+
+    @Override
+    public boolean isWorldAccessible() {
+        return true;
+    }
+
+    @Override
+    public DimensionalCoord getLocation() {
+        return new DimensionalCoord(this);
+    }
+
+    @Override
+    public AEColor getGridColor() {
+        return AEColor.Transparent;
+    }
+
+    @Override
+    public void onGridNotification(GridNotification n) {
+    }
+
+    @Override
+    public void setNetworkStatus(IGrid grid, int channelsInUse) {
+    }
+
+    @Override
+    public EnumSet<ForgeDirection> getConnectableSides() {
+        return EnumSet.complementOf(EnumSet.of(ForgeDirection.UNKNOWN));
+    }
+
+    @Override
+    public IGridHost getMachine() {
+        return this;
+    }
+
+    @Override
+    public void gridChanged() {
+    }
+
+    @Override
+    public ItemStack getMachineRepresentation() {
+        return new ItemStack(ModSAAE.patternInterface);
+    }
+
+    /** The network is there and powered, with a channel. */
+    public boolean online() {
+        return node != null && node.isActive();
+    }
+
+    // ---- crafting ----
+
+    @Override
+    public void provideCrafting(ICraftingProviderHelper helper) {
+        if (!online()) {
+            return;
+        }
+        for (ItemStack p : patterns) {
+            FluidPatternDetails d = details(p);
+            if (d != null) {
+                helper.addCraftingOption(this, d);
+            }
+        }
+    }
+
+    static FluidPatternDetails details(ItemStack p) {
+        if (p == null || !(p.getItem() instanceof ItemFluidPatternSA)) {
+            return null;
+        }
+        FluidPatternData d = FluidPatternData.read(p);
+        return d == null ? null : new FluidPatternDetails(p, d);
+    }
+
+    @Override
+    public boolean isBusy() {
+        return !sendItems.isEmpty() || !sendFluids.isEmpty();
+    }
+
+    @Override
+    public boolean pushPattern(ICraftingPatternDetails pattern, InventoryCrafting table) {
+        if (!(pattern instanceof FluidPatternDetails) || isBusy() || !online()) {
+            return false;
+        }
+        List<FluidStack> fluids = ((FluidPatternDetails) pattern).fluids();
+        int target = target(fluids, table);
+        if (noMachine != (target < 0)) {
+            noMachine = target < 0;
+            markDirty();
+        }
+        if (target < 0) {
+            return false;
+        }
+        IMEMonitor<IAEFluidStack> store = fluidStore();
+        if (!fluids.isEmpty() && store == null) {
+            return false;
+        }
+        MachineSource src = new MachineSource(this);
+        for (FluidStack f : fluids) {                         // all there, or the job waits
+            IAEFluidStack got = store.extractItems(AEApi.instance().storage().createFluidStack(f), Actionable.SIMULATE, src);
+            long have = got == null ? 0 : got.getStackSize();
+            if (have < f.amount) {
+                shortFluid = FluidRegistry.getFluidName(f.getFluid());
+                shortAmount = (int) (f.amount - have);
+                markDirty();
+                return false;
+            }
+        }
+        for (FluidStack f : fluids) {
+            IAEFluidStack got = store.extractItems(AEApi.instance().storage().createFluidStack(f), Actionable.MODULATE, src);
+            if (got != null && got.getStackSize() > 0) {
+                FluidStack fs = f.copy();
+                fs.amount = (int) got.getStackSize();
+                sendFluids.add(fs);
+            }
+        }
+        for (int i = 0; i < table.getSizeInventory(); i++) {
+            ItemStack s = table.getStackInSlot(i);
+            if (s != null && s.stackSize > 0) {
+                sendItems.add(s.copy());
+            }
+        }
+        shortFluid = null;
+        shortAmount = 0;
+        sendTo = target;
+        markDirty();
+        pushOut();                                            // right away, no need to wait for the tick
+        return true;
+    }
+
+    private IMEMonitor<IAEFluidStack> fluidStore() {
+        IGrid g = node == null ? null : node.getGrid();
+        IStorageGrid sg = g == null ? null : (IStorageGrid) g.getCache(IStorageGrid.class);
+        return sg == null ? null : sg.getFluidInventory();
+    }
+
+    // ---- the send buffer ----
+
+    /**
+     * The neighbour that takes the whole job: not part of the ME network, takes every fluid of the pattern
+     * (a simulated fill) and has a slot for every item. -1 if there is none.
+     */
+    int target(List<FluidStack> fluids, InventoryCrafting table) {
+        for (ForgeDirection d : ForgeDirection.VALID_DIRECTIONS) {
+            TileEntity te = neighbour(d);
+            if (te == null) {
+                continue;
+            }
+            ForgeDirection face = d.getOpposite();
+            boolean ok = true;
+            for (FluidStack f : fluids) {
+                ok &= te instanceof IFluidHandler && ((IFluidHandler) te).fill(face, f.copy(), false) > 0;
+            }
+            for (int i = 0; i < table.getSizeInventory() && ok; i++) {
+                ItemStack s = table.getStackInSlot(i);
+                ok = s == null || te instanceof IInventory && hasSlotFor((IInventory) te, face, s);
+            }
+            if (ok && (te instanceof IInventory || te instanceof IFluidHandler)) {
+                return d.ordinal();
+            }
+        }
+        return -1;
+    }
+
+    private TileEntity neighbour(ForgeDirection d) {
+        TileEntity te = worldObj.getTileEntity(xCoord + d.offsetX, yCoord + d.offsetY, zCoord + d.offsetZ);
+        return te instanceof IGridHost ? null : te;            // the ME network itself is never a target
+    }
+
+    public static boolean hasSlotFor(IInventory inv, ForgeDirection face, ItemStack s) {
+        ItemStack probe = s.copy();
+        probe.stackSize = 1;
+        for (int slot : slotsOf(inv, face)) {
+            ItemStack in = inv.getStackInSlot(slot);
+            if (inv.isItemValidForSlot(slot, probe)
+                    && !(inv instanceof ISidedInventory && !((ISidedInventory) inv).canInsertItem(slot, probe, face.ordinal()))
+                    && (in == null || in.isItemEqual(probe) && ItemStack.areItemStackTagsEqual(in, probe) && in.stackSize < in.getMaxStackSize())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int[] slotsOf(IInventory inv, ForgeDirection face) {
+        if (inv instanceof ISidedInventory) {
+            int[] s = ((ISidedInventory) inv).getAccessibleSlotsFromSide(face.ordinal());
+            return s == null ? new int[0] : s;
+        }
+        int[] s = new int[inv.getSizeInventory()];
+        for (int i = 0; i < s.length; i++) {
+            s[i] = i;
+        }
+        return s;
+    }
+
+    /** Items and fluids out into the job's machine. */
+    void pushOut() {
+        boolean moved = false;
+        ForgeDirection[] dirs = sendTo < 0 ? ForgeDirection.VALID_DIRECTIONS       // no target kept: any that takes it
+                : new ForgeDirection[]{ForgeDirection.getOrientation(sendTo)};
+        for (ForgeDirection d : dirs) {
+            TileEntity te = neighbour(d);
+            if (te == null) {
+                continue;
+            }
+            ForgeDirection face = d.getOpposite();
+            if (te instanceof IInventory) {
+                for (int i = sendItems.size() - 1; i >= 0; i--) {
+                    ItemStack s = sendItems.get(i);
+                    int before = s.stackSize;
+                    insert((IInventory) te, face, s);
+                    moved |= s.stackSize != before;
+                    if (s.stackSize <= 0) {
+                        sendItems.remove(i);
+                    }
+                }
+            }
+            if (te instanceof IFluidHandler) {
+                for (int i = sendFluids.size() - 1; i >= 0; i--) {
+                    FluidStack f = sendFluids.get(i);
+                    int took = Math.min(f.amount, ((IFluidHandler) te).fill(face, f.copy(), true));
+                    if (took > 0) {
+                        f.amount -= took;
+                        moved = true;
+                    }
+                    if (f.amount <= 0) {
+                        sendFluids.remove(i);
+                    }
+                }
+            }
+        }
+        if (sendItems.isEmpty() && sendFluids.isEmpty()) {
+            sendTo = -1;
+            moved = true;
+        }
+        if (moved) {
+            markDirty();
+        }
+    }
+
+    /** Puts what it can of `s` into `inv` through its face `face` (s.stackSize goes down by what went in). */
+    public static void insert(IInventory inv, ForgeDirection face, ItemStack s) {
+        int[] slots = slotsOf(inv, face);
+        for (int pass = 0; pass < 2 && s.stackSize > 0; pass++) {   // first top up stacks already there, then empty slots
+            for (int slot : slots) {
+                if (s.stackSize <= 0) {
+                    break;
+                }
+                if (!inv.isItemValidForSlot(slot, s)
+                        || inv instanceof ISidedInventory && !((ISidedInventory) inv).canInsertItem(slot, s, face.ordinal())) {
+                    continue;
+                }
+                ItemStack in = inv.getStackInSlot(slot);
+                int limit = Math.min(inv.getInventoryStackLimit(), s.getMaxStackSize());
+                if (pass == 0 && in != null && in.isItemEqual(s) && ItemStack.areItemStackTagsEqual(in, s) && in.stackSize < limit) {
+                    int n = Math.min(s.stackSize, limit - in.stackSize);
+                    in.stackSize += n;
+                    s.stackSize -= n;
+                    inv.setInventorySlotContents(slot, in);
+                } else if (pass == 1 && in == null) {
+                    ItemStack put = s.copy();
+                    put.stackSize = Math.min(s.stackSize, limit);
+                    s.stackSize -= put.stackSize;
+                    inv.setInventorySlotContents(slot, put);
+                }
+            }
+        }
+    }
+
+    public List<ItemStack> pendingItems() {
+        return sendItems;
+    }
+
+    public List<FluidStack> pendingFluids() {
+        return sendFluids;
+    }
+
+    /** On breaking: the buffer's fluids back into the network if it is there; the items are dropped by the block. */
+    public List<ItemStack> dropsOnBreak() {
+        IMEMonitor<IAEFluidStack> store = online() ? fluidStore() : null;
+        if (store != null) {
+            for (FluidStack f : sendFluids) {
+                store.injectItems(AEApi.instance().storage().createFluidStack(f), Actionable.MODULATE, new MachineSource(this));
+            }
+        }
+        sendFluids.clear();
+        List<ItemStack> out = new ArrayList<ItemStack>(sendItems);
+        sendItems.clear();
+        for (int i = 0; i < PATTERN_SLOTS; i++) {
+            if (patterns[i] != null) {
+                out.add(patterns[i]);
+                patterns[i] = null;
+            }
+        }
+        return out;
+    }
+
+    // ---- the pattern slots (IInventory) ----
+
+    @Override
+    public int getSizeInventory() {
+        return PATTERN_SLOTS;
+    }
+
+    @Override
+    public ItemStack getStackInSlot(int i) {
+        return patterns[i];
+    }
+
+    @Override
+    public ItemStack decrStackSize(int i, int n) {
+        ItemStack s = patterns[i];
+        if (s == null) {
+            return null;
+        }
+        patterns[i] = null;
+        changed();
+        return s;
+    }
+
+    @Override
+    public ItemStack getStackInSlotOnClosing(int i) {
+        return null;
+    }
+
+    @Override
+    public void setInventorySlotContents(int i, ItemStack s) {
+        patterns[i] = s;
+        changed();
+    }
+
+    private void changed() {
+        patternsChanged = true;
+        markDirty();
+    }
+
+    @Override
+    public String getInventoryName() {
+        return "container.saae.patternInterface";
+    }
+
+    @Override
+    public boolean hasCustomInventoryName() {
+        return false;
+    }
+
+    @Override
+    public int getInventoryStackLimit() {
+        return 1;
+    }
+
+    @Override
+    public boolean isUseableByPlayer(EntityPlayer p) {
+        return worldObj.getTileEntity(xCoord, yCoord, zCoord) == this && p.getDistanceSq(xCoord + 0.5, yCoord + 0.5, zCoord + 0.5) <= 64;
+    }
+
+    @Override
+    public void openInventory() {
+    }
+
+    @Override
+    public void closeInventory() {
+    }
+
+    @Override
+    public boolean isItemValidForSlot(int i, ItemStack s) {
+        return s != null && s.getItem() instanceof ItemFluidPatternSA;
+    }
+
+    // ---- NBT ----
+
+    @Override
+    public void writeToNBT(NBTTagCompound t) {
+        super.writeToNBT(t);
+        NBTTagList pl = new NBTTagList();
+        for (int i = 0; i < PATTERN_SLOTS; i++) {
+            if (patterns[i] != null) {
+                NBTTagCompound c = new NBTTagCompound();
+                c.setByte("Slot", (byte) i);
+                patterns[i].writeToNBT(c);
+                pl.appendTag(c);
+            }
+        }
+        t.setTag("Patterns", pl);
+        NBTTagList il = new NBTTagList();
+        for (ItemStack s : sendItems) {
+            NBTTagCompound c = new NBTTagCompound();
+            s.writeToNBT(c);
+            c.setInteger("Cnt", s.stackSize);
+            il.appendTag(c);
+        }
+        t.setTag("SendItems", il);
+        NBTTagList fl = new NBTTagList();
+        for (FluidStack f : sendFluids) {
+            fl.appendTag(f.writeToNBT(new NBTTagCompound()));
+        }
+        t.setTag("SendFluids", fl);
+        t.setInteger("Owner", ownerId);
+        t.setInteger("SendTo", sendTo);
+        if (node != null) {
+            node.saveToNBT("node", t);
+        } else if (nodeTag != null) {
+            t.setTag("node", nodeTag.getTag("node"));
+        }
+    }
+
+    @Override
+    public void readFromNBT(NBTTagCompound t) {
+        super.readFromNBT(t);
+        java.util.Arrays.fill(patterns, null);
+        NBTTagList pl = t.getTagList("Patterns", 10);
+        for (int i = 0; i < pl.tagCount(); i++) {
+            NBTTagCompound c = pl.getCompoundTagAt(i);
+            int slot = c.getByte("Slot") & 255;
+            if (slot < PATTERN_SLOTS) {
+                patterns[slot] = ItemStack.loadItemStackFromNBT(c);
+            }
+        }
+        sendItems.clear();
+        NBTTagList il = t.getTagList("SendItems", 10);
+        for (int i = 0; i < il.tagCount(); i++) {
+            ItemStack s = ItemStack.loadItemStackFromNBT(il.getCompoundTagAt(i));
+            if (s != null) {
+                s.stackSize = il.getCompoundTagAt(i).getInteger("Cnt");
+                sendItems.add(s);
+            }
+        }
+        sendFluids.clear();
+        NBTTagList fl = t.getTagList("SendFluids", 10);
+        for (int i = 0; i < fl.tagCount(); i++) {
+            FluidStack f = FluidStack.loadFluidStackFromNBT(fl.getCompoundTagAt(i));
+            if (f != null) {
+                sendFluids.add(f);
+            }
+        }
+        ownerId = t.hasKey("Owner") ? t.getInteger("Owner") : -1;
+        sendTo = t.hasKey("SendTo") ? t.getInteger("SendTo") : -1;
+        if (t.hasKey("node")) {
+            nodeTag = new NBTTagCompound();
+            nodeTag.setTag("node", t.getTag("node"));
+        }
+        patternsChanged = true;
+    }
+}

@@ -1,0 +1,133 @@
+package com.saae.debug;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+import com.saae.init.ModSAAE;
+import com.saae.pattern.CoreRecipesSA;
+import com.saae.pattern.FluidPatternData;
+import com.saae.pattern.FluidPatternDetails;
+import com.saae.tile.TileEncoderSA;
+import com.saae.tile.TilePatternInterfaceSA;
+import com.sc.item.ItemToolSC;
+import com.sc.machine.MachineRecipe;
+import com.sc.machine.MachineType;
+
+import appeng.api.AEApi;
+import appeng.api.implementations.ICraftingPatternItem;
+import net.minecraft.init.Items;
+import net.minecraft.inventory.InventoryBasic;
+import net.minecraft.item.ItemStack;
+import net.minecraftforge.common.util.ForgeDirection;
+import net.minecraftforge.fluids.FluidRegistry;
+import net.minecraftforge.fluids.FluidStack;
+
+/** Developer check (-Dsaae.selftest=true): prints [SAAE-TEST] PASS/FAIL lines and a SUMMARY. */
+public final class SelfTestSAAE {
+
+    private static int passed, failed;
+
+    private SelfTestSAAE() {
+    }
+
+    private static void check(boolean ok, String what) {
+        if (ok) {
+            passed++;
+            System.out.println("[SAAE-TEST] PASS " + what);
+        } else {
+            failed++;
+            System.out.println("[SAAE-TEST] FAIL " + what);
+        }
+    }
+
+    public static void run() {
+        try {
+            registry();
+            patternData();
+            coreRecipes();
+            insertion();
+        } catch (Throwable t) {
+            failed++;
+            System.out.println("[SAAE-TEST] FAIL crashed: " + t);
+            t.printStackTrace(System.out);
+        }
+        System.out.println("[SAAE-TEST] SUMMARY passed=" + passed + " failed=" + failed);
+    }
+
+    private static void registry() {
+        check(ModSAAE.patternInterface != null && ModSAAE.encoder != null && ModSAAE.fluidPattern instanceof ICraftingPatternItem,
+                "blocks and the Fluid Pattern item registered; the pattern is an AE2 pattern item");
+        ItemStack blank = AEApi.instance().definitions().materials().blankPattern().maybeStack(1).orNull();
+        check(blank != null && TileEncoderSA.isBlank(blank) && TileEncoderSA.isBlank(new ItemStack(ModSAAE.fluidPattern))
+                && !TileEncoderSA.isBlank(new ItemStack(Items.paper)), "the encoder takes AE2's blank pattern and Fluid Patterns, nothing else");
+    }
+
+    private static void patternData() {
+        FluidStack h2 = new FluidStack(FluidRegistry.getFluid("hydrogen"), 1500);
+        ItemStack in = new ItemStack(Items.coal, 100);
+        FluidPatternData d = new FluidPatternData(Arrays.asList(in), Arrays.asList(h2), Arrays.asList(new ItemStack(Items.diamond, 2)), "sc.machine.chem_reactor");
+        ItemStack p = new ItemStack(ModSAAE.fluidPattern);
+        d.write(p);
+        FluidPatternData r = FluidPatternData.read(p);
+        check(r != null && r.inputs.get(0).stackSize == 100 && r.inputs.get(0).getItem() == Items.coal
+                && r.fluids.get(0).amount == 1500 && r.fluids.get(0).getFluid() == h2.getFluid()
+                && r.outputs.get(0).stackSize == 2 && "sc.machine.chem_reactor".equals(r.source),
+                "Fluid Pattern NBT round trip (100 coal over a stack, 1500 mB hydrogen, 2 diamonds, the machine)");
+        FluidPatternDetails det = (FluidPatternDetails) ((ICraftingPatternItem) ModSAAE.fluidPattern).getPatternForItem(p, null);
+        check(det != null && !det.isCraftable() && det.getInputs().length == 1 && det.getInputs()[0].getStackSize() == 100
+                && det.getOutputs()[0].getStackSize() == 2 && det.fluids().size() == 1 && det.equals(new FluidPatternDetails(p, r)),
+                "AE2 sees a processing pattern of the items only; the fluids ride along");
+        check(FluidPatternData.read(new ItemStack(ModSAAE.fluidPattern)) == null
+                && new FluidPatternData(new ArrayList<ItemStack>(), Arrays.asList(h2), new ArrayList<ItemStack>(), null).valid() == false,
+                "an empty pattern and one with no item output are not valid");
+    }
+
+    private static void coreRecipes() {
+        List<MachineType> types = CoreRecipesSA.types();
+        check(types.contains(MachineType.CHEM_REACTOR) && types.contains(MachineType.CVD_CHAMBER) && types.contains(MachineType.WIRE_SAW),
+                "the encoder lists the chemical reactor, the CVD chamber and the wire saw (" + types.size() + " machines)");
+        boolean cvd = false, saw = false, gasOnly = false;
+        for (MachineRecipe r : CoreRecipesSA.recipes(MachineType.CVD_CHAMBER)) {
+            FluidPatternData d = CoreRecipesSA.pattern(r, 3);
+            cvd |= d.fluids.size() == 2 && d.fluids.get(0).amount == r.fluidInputA.amount * 3 && d.outputs.get(0).stackSize == r.outputs[0].stackSize * 3;
+        }
+        for (MachineRecipe r : CoreRecipesSA.recipes(MachineType.WIRE_SAW)) {
+            boolean tool = false;
+            for (ItemStack s : CoreRecipesSA.pattern(r, 1).inputs) {
+                tool |= s.getItem() instanceof ItemToolSC;
+            }
+            saw |= !tool && !CoreRecipesSA.tools(r).isEmpty() && !CoreRecipesSA.pattern(r, 1).fluids.isEmpty();
+        }
+        for (MachineRecipe r : CoreRecipesSA.recipes(MachineType.CHEM_REACTOR)) {
+            gasOnly |= r.outputs == null || r.outputs.length == 0;
+        }
+        check(cvd, "CVD: trichlorosilane + hydrogen x3 -> silicon x3, both gases in the pattern");
+        check(saw, "wire saw: the diamond wire stays out of the pattern (a tool), the water goes in");
+        check(!gasOnly, "recipes that give only fluids (HCl from chlorine and hydrogen) are not offered - AE2 tracks items");
+    }
+
+    private static void insertion() {
+        InventoryBasic inv = new InventoryBasic("t", false, 3);
+        ItemStack coal = new ItemStack(Items.coal, 100);
+        check(TilePatternInterfaceSAProbe.hasSlot(inv, coal), "an empty inventory has room");
+        TilePatternInterfaceSAProbe.insert(inv, coal);
+        check(coal.stackSize == 0 && inv.getStackInSlot(0).stackSize == 64 && inv.getStackInSlot(1).stackSize == 36,
+                "100 coal go into an inventory as 64 + 36");
+        inv.setInventorySlotContents(2, new ItemStack(Items.diamond, 64));
+        ItemStack more = new ItemStack(Items.coal, 40);
+        TilePatternInterfaceSAProbe.insert(inv, more);
+        check(more.stackSize == 12 && inv.getStackInSlot(1).stackSize == 64, "what does not fit stays in the buffer (12 of 40)");
+    }
+
+    /** Access to the interface's package-private helpers. */
+    static final class TilePatternInterfaceSAProbe extends TilePatternInterfaceSA {
+        static boolean hasSlot(InventoryBasic inv, ItemStack s) {
+            return hasSlotFor(inv, ForgeDirection.UP, s);
+        }
+
+        static void insert(InventoryBasic inv, ItemStack s) {
+            TilePatternInterfaceSA.insert(inv, ForgeDirection.UP, s);
+        }
+    }
+}

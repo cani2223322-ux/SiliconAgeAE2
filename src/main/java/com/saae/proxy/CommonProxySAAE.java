@@ -1,0 +1,49 @@
+package com.saae.proxy;
+
+import com.saae.SAAEMod;
+import com.saae.gui.ContainerEncoderSA;
+import com.saae.gui.ContainerPatternInterfaceSA;
+import com.saae.init.ModSAAE;
+import com.saae.tile.TileEncoderSA;
+import com.saae.tile.TilePatternInterfaceSA;
+
+import cpw.mods.fml.common.event.FMLInitializationEvent;
+import cpw.mods.fml.common.event.FMLPostInitializationEvent;
+import cpw.mods.fml.common.event.FMLPreInitializationEvent;
+import cpw.mods.fml.common.network.IGuiHandler;
+import cpw.mods.fml.common.network.NetworkRegistry;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.world.World;
+
+public class CommonProxySAAE implements IGuiHandler {
+
+    public void preInit(FMLPreInitializationEvent e) {
+        ModSAAE.register();
+    }
+
+    public void init(FMLInitializationEvent e) {
+        NetworkRegistry.INSTANCE.registerGuiHandler(SAAEMod.instance, this);
+        ModSAAE.recipes();
+    }
+
+    public void postInit(FMLPostInitializationEvent e) {
+    }
+
+    @Override
+    public Object getServerGuiElement(int id, EntityPlayer p, World w, int x, int y, int z) {
+        TileEntity te = w.getTileEntity(x, y, z);
+        if (id == ModSAAE.GUI_INTERFACE && te instanceof TilePatternInterfaceSA) {
+            return new ContainerPatternInterfaceSA(p.inventory, (TilePatternInterfaceSA) te);
+        }
+        if (id == ModSAAE.GUI_ENCODER && te instanceof TileEncoderSA) {
+            return new ContainerEncoderSA(p.inventory, (TileEncoderSA) te);
+        }
+        return null;
+    }
+
+    @Override
+    public Object getClientGuiElement(int id, EntityPlayer p, World w, int x, int y, int z) {
+        return null;
+    }
+}

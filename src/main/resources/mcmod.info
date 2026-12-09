@@ -1,0 +1,17 @@
+[
+{
+    "modid": "SiliconAgeAE2",
+    "name": "Silicon Age: AE2 + EC2 Compatibility",
+    "description": "Applied Energistics 2 autocrafting for Silicon Age machines that need gases and fluids: patterns with exact mB of fluids, an improved ME pattern interface and a fluid pattern encoder.",
+    "version": "${version}",
+    "mcversion": "${mcversion}",
+    "url": "https://github.com/cani2223322-ux/SiliconAgeAE2",
+    "updateUrl": "",
+    "authorList": ["Aleksandr"],
+    "credits": "Designed with Claude",
+    "logoFile": "",
+    "screenshots": [],
+    "requiredMods": ["SiliconAge", "appliedenergistics2"],
+    "dependencies": ["SiliconAge", "appliedenergistics2"]
+}
+]
