@@ -295,10 +295,10 @@ public class GuiEncoderSA extends GuiContainer {
     protected void drawGuiContainerForegroundLayer(int mx, int my) {
         fontRendererObj.drawString(LangSAAE.tr("tile.siliconageae2.encoder.name"), 8, 6, GuiStyleSA.LABEL);
         if (machineSearch.getText().isEmpty() && !machineSearch.isFocused()) {
-            fontRendererObj.drawString("§8" + LangSAAE.tr("saae.gui.search.machine"), ContainerEncoderSA.MACH_X + 5, ContainerEncoderSA.SEARCH_Y + 2, 0x808080);
+            fontRendererObj.drawString(LangSAAE.tr("saae.gui.search.machine"), ContainerEncoderSA.MACH_X + 5, ContainerEncoderSA.SEARCH_Y + 2, 0x9AA4AE);
         }
         if (recipeSearch.getText().isEmpty() && !recipeSearch.isFocused()) {
-            fontRendererObj.drawString("§8" + LangSAAE.tr("saae.gui.search.recipe"), ContainerEncoderSA.REC_X + 5, ContainerEncoderSA.SEARCH_Y + 2, 0x808080);
+            fontRendererObj.drawString(LangSAAE.tr("saae.gui.search.recipe"), ContainerEncoderSA.REC_X + 5, ContainerEncoderSA.SEARCH_Y + 2, 0x9AA4AE);
         }
         List<MachineType> types = CoreRecipesSA.types();
         List<MachineRecipe> all = c.recipes();
@@ -317,7 +317,7 @@ public class GuiEncoderSA extends GuiContainer {
                 item(icon, ContainerEncoderSA.REC_X + 2, ry, true);
                 String note = fluidNote(d);
                 int nw = fontRendererObj.getStringWidth(note);
-                text(fontRendererObj.trimStringToWidth(icon.getDisplayName(), ContainerEncoderSA.REC_W - 28 - nw), ContainerEncoderSA.REC_X + 20, ry + 4, 0xE6F0FA);
+                text(fontRendererObj.trimStringToWidth(icon.getDisplayName(), ContainerEncoderSA.REC_W - 31 - nw), ContainerEncoderSA.REC_X + 23, ry + 4, 0xE6F0FA);
                 text(note, ContainerEncoderSA.REC_X + ContainerEncoderSA.REC_W - 8 - nw, ry + 4, 0x55E0F0);
             }
         }

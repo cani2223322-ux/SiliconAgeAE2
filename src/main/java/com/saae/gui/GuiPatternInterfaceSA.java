@@ -95,7 +95,7 @@ public class GuiPatternInterfaceSA extends GuiContainer {
 
     @Override
     protected void drawGuiContainerForegroundLayer(int mx, int my) {
-        fontRendererObj.drawString(LangSAAE.tr("tile.siliconageae2.patternInterface.name"), 8, 6, GuiStyleSA.LABEL);
+        GuiStyleSA.title(fontRendererObj, LangSAAE.tr("tile.siliconageae2.patternInterface.name"), 8, 6, xSize - 16);
         fontRendererObj.drawString(LangSAAE.tr("container.inventory"), ContainerPatternInterfaceSA.INV_X, ContainerPatternInterfaceSA.INV_Y - 10, GuiStyleSA.LABEL);
         GL11.glPushMatrix();
         GL11.glTranslatef(ContainerPatternInterfaceSA.BAR_X + 1, ContainerPatternInterfaceSA.SCR_Y + ContainerPatternInterfaceSA.SCR_H - 7, 0F);

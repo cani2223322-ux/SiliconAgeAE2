@@ -41,6 +41,21 @@ public final class GuiStyleSA {
         Gui.drawRect(x + w - 3, y + 3, x + w - 1, y + h - 2, SHADE);
     }
 
+    /** A title that fits `maxW`: drawn smaller when it is too long (the interface's long name). */
+    public static void title(net.minecraft.client.gui.FontRenderer fr, String s, int x, int y, int maxW) {
+        int w = fr.getStringWidth(s);
+        if (w <= maxW) {
+            fr.drawString(s, x, y, LABEL);
+            return;
+        }
+        float k = Math.max(0.6F, maxW / (float) w);
+        GL11.glPushMatrix();
+        GL11.glTranslatef(x, y + (1F - k) * 4F, 0F);
+        GL11.glScalef(k, k, 1F);
+        fr.drawString(fr.trimStringToWidth(s, (int) (maxW / k)), 0, 0, LABEL);
+        GL11.glPopMatrix();
+    }
+
     /** A slot whose item sits at (x, y). */
     public static void slot(int x, int y) {
         inset(x - 1, y - 1, 18, 18, SLOT);

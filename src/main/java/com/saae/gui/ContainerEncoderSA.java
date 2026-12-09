@@ -24,12 +24,12 @@ import net.minecraft.item.ItemStack;
  */
 public class ContainerEncoderSA extends Container {
 
-    public static final int W = 420, H = 236;
+    public static final int W = 524, H = 236;
     /** The machine list (left) and the recipe list (middle): a search field above, rows below. */
-    public static final int MACH_X = 8, MACH_W = 110, REC_X = 124, REC_W = 128;
+    public static final int MACH_X = 8, MACH_W = 152, REC_X = 166, REC_W = 180;
     public static final int SEARCH_Y = 18, LIST_Y = 34, ROW_H = 18, ROWS = 11;
     /** The right column. */
-    public static final int RIGHT_X = 258;
+    public static final int RIGHT_X = 354;
     public static final int BLANK_X = RIGHT_X + 4, BLANK_Y = 36, OUT_X = RIGHT_X + 58, OUT_Y = 36;
     public static final int PREVIEW_Y = 80;
     public static final int INV_X = RIGHT_X, INV_Y = 154, HOTBAR_Y = 212;
