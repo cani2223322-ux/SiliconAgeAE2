@@ -140,11 +140,21 @@ public class GuiPatternInterfaceSA extends GuiContainer {
         GuiStyleSA.inset(bpX(), BP_Y, BP_W, BP_H, on ? 0xFF2E7D4A : over ? 0xFF7A7A7A : 0xFF8B8B8B);
         String s = LangSAAE.tr("saae.gui.byproducts.short");
         fontRendererObj.drawString(s, bpX() + (BP_W - fontRendererObj.getStringWidth(s)) / 2, BP_Y + 2, on ? 0xFFFFFF : 0x303030);
-        if (over) {
+    }
+
+    /** The switch's tooltip: in screen coordinates (drawScreen), wrapped so it never runs off the screen. */
+    @Override
+    public void drawScreen(int mx, int my, float pt) {
+        super.drawScreen(mx, my, pt);
+        if (overByproducts(mx - guiLeft, my - guiTop)) {
             List<String> tip = new ArrayList<String>();
-            tip.add(LangSAAE.tr(on ? "saae.gui.byproducts.on" : "saae.gui.byproducts.off"));
-            tip.add("§7" + LangSAAE.tr("saae.gui.byproducts.how"));
-            drawHoveringText(tip, ax, ay, fontRendererObj);
+            tip.add(LangSAAE.tr(c.byproducts == 1 ? "saae.gui.byproducts.on" : "saae.gui.byproducts.off"));
+            int w = Math.max(120, Math.min(220, width - mx - 24));
+            for (Object o : fontRendererObj.listFormattedStringToWidth(LangSAAE.tr("saae.gui.byproducts.how"), w)) {
+                tip.add("§7" + o);
+            }
+            drawHoveringText(tip, mx, my, fontRendererObj);
+            GL11.glDisable(GL11.GL_LIGHTING);
         }
     }
 
