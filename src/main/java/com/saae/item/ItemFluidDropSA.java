@@ -84,6 +84,6 @@ public class ItemFluidDropSA extends Item {
     @SideOnly(Side.CLIENT)
     @SuppressWarnings({"rawtypes", "unchecked"})
     public void addInformation(ItemStack s, EntityPlayer p, List list, boolean adv) {
-        list.add(LangSAAE.tr(isToken(s) ? "saae.token.tip" : "saae.drop.tip"));
+        ItemBlockTipSAAE.wrap(list, "", LangSAAE.tr(isToken(s) ? "saae.token.tip" : "saae.drop.tip"));
     }
 }

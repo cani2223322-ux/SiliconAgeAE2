@@ -74,13 +74,19 @@ public final class SelfTestSAAE {
         g.changeKeep(2, -3);
         g.changeKeep(3, -5);
         g.toggleMode();
+        boolean dustFirst = g.feed && !g.feedOre;
         g.toggleFeed();
+        g.toggleByproducts();
         net.minecraft.nbt.NBTTagCompound t = new net.minecraft.nbt.NBTTagCompound();
         g.writeToNBT(t);
         com.saae.tile.TileFactoryGatewaySA g2 = new com.saae.tile.TileFactoryGatewaySA();
         g2.readFromNBT(t);
-        check(g2.keep(2) == 7 && g2.keep(3) == 0 && g2.mode == com.saae.tile.TileFactoryGatewaySA.MODE_ME_ONLY && !g2.feed,
-                "gateway keeps its stock, mode and feeding in NBT (keep " + g2.keep(2) + ")");
+        g.toggleFeed();
+        boolean off = !g.feed;
+        g.toggleFeed();
+        check(g2.keep(2) == 7 && g2.keep(3) == 0 && g2.mode == com.saae.tile.TileFactoryGatewaySA.MODE_ME_ONLY && g2.feed && g2.feedOre
+                        && g2.byproducts && dustFirst && off && g.feed && !g.feedOre && !new com.saae.tile.TileFactoryGatewaySA().byproducts,
+                "gateway keeps its stock, mode, feeding (dust -> ore -> off) and by-products in NBT (keep " + g2.keep(2) + ")");
     }
 
     private static void registry() {

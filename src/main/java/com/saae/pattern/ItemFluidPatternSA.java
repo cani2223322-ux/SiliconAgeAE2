@@ -78,11 +78,11 @@ public class ItemFluidPatternSA extends Item implements ICraftingPatternItem {
     public void addInformation(ItemStack stack, EntityPlayer player, List list, boolean adv) {
         FluidPatternData d = FluidPatternData.read(stack);
         if (d == null) {
-            list.add(LangSAAE.tr("saae.pattern.tip.empty"));
+            com.saae.item.ItemBlockTipSAAE.wrap(list, "", LangSAAE.tr("saae.pattern.tip.empty"));
             return;
         }
         if (d.isFactory()) {
-            list.add(LangSAAE.tr("saae.pattern.tip.factory"));
+            com.saae.item.ItemBlockTipSAAE.wrap(list, "", LangSAAE.tr("saae.pattern.tip.factory"));
         } else if (d.source != null) {
             list.add(LangSAAE.tr("saae.pattern.tip.machine", LangSAAE.tr(d.source)));
         }
@@ -98,7 +98,7 @@ public class ItemFluidPatternSA extends Item implements ICraftingPatternItem {
             list.add("  §a" + s.stackSize + " x " + s.getDisplayName());
         }
         if (LangSAAE.shift()) {
-            list.add(LangSAAE.tr("saae.pattern.tip.how"));
+            com.saae.item.ItemBlockTipSAAE.wrap(list, "", LangSAAE.tr("saae.pattern.tip.how"));
         } else {
             list.add(LangSAAE.tr("saae.tip.shift"));
         }

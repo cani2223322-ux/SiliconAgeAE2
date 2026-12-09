@@ -41,8 +41,9 @@ public class GuiFactoryGatewaySA extends GuiContainer {
     public void initGui() {
         super.initGui();
         buttonList.clear();
-        buttonList.add(new GuiButton(ContainerFactoryGatewaySA.BTN_MODE, guiLeft + 8, guiTop + BTN_Y, 190, 20, ""));
-        buttonList.add(new GuiButton(ContainerFactoryGatewaySA.BTN_FEED, guiLeft + 202, guiTop + BTN_Y, 130, 20, ""));
+        buttonList.add(new GuiButton(ContainerFactoryGatewaySA.BTN_MODE, guiLeft + 8, guiTop + BTN_Y, 136, 20, ""));
+        buttonList.add(new GuiButton(ContainerFactoryGatewaySA.BTN_FEED, guiLeft + 148, guiTop + BTN_Y, 90, 20, ""));
+        buttonList.add(new GuiButton(ContainerFactoryGatewaySA.BTN_BYPRODUCTS, guiLeft + 242, guiTop + BTN_Y, 90, 20, ""));
     }
 
     @Override
@@ -50,7 +51,8 @@ public class GuiFactoryGatewaySA extends GuiContainer {
         super.updateScreen();
         ((GuiButton) buttonList.get(0)).displayString = LangSAAE.tr(c.mode() == TileFactoryGatewaySA.MODE_ME_ONLY
                 ? "saae.gw.mode.me" : "saae.gw.mode.normal");
-        ((GuiButton) buttonList.get(1)).displayString = LangSAAE.tr(c.feed() ? "saae.gw.feed.on" : "saae.gw.feed.off");
+        ((GuiButton) buttonList.get(1)).displayString = LangSAAE.tr(c.feedMode() == 2 ? "saae.gw.feed.ore" : c.feed() ? "saae.gw.feed.on" : "saae.gw.feed.off");
+        ((GuiButton) buttonList.get(2)).displayString = LangSAAE.tr(c.byproducts() ? "saae.gw.byp.on" : "saae.gw.byp.off");
     }
 
     @Override
@@ -134,8 +136,28 @@ public class GuiFactoryGatewaySA extends GuiContainer {
         if (c.lines() == 0) {
             fontRendererObj.drawSplitString(LangSAAE.tr("saae.gw.empty"), LIST_X + 6, LIST_Y + 6, LIST_W - 12, 0x909090);
         }
-        if (tip != null) {
-            drawHoveringText(tip, mx - guiLeft, my - guiTop, fontRendererObj);
+        String[] tips = {"saae.gw.mode.tip", "saae.gw.feed.tip", "saae.gw.byp.tip"};
+        for (int i = 0; i < 3 && tip == null; i++) {
+            GuiButton b = (GuiButton) buttonList.get(i);
+            if (mx >= b.xPosition && mx < b.xPosition + b.width && my >= b.yPosition && my < b.yPosition + b.height) {
+                tip = new ArrayList<String>();
+                for (Object o : fontRendererObj.listFormattedStringToWidth(LangSAAE.tr(tips[i]), 180)) {
+                    tip.add("§7" + o);
+                }
+            }
+        }
+        pendingTip = tip;                                     // drawn in drawScreen, in screen coordinates: never off the screen
+    }
+
+    private List<String> pendingTip;
+
+    @Override
+    public void drawScreen(int mx, int my, float pt) {
+        pendingTip = null;
+        super.drawScreen(mx, my, pt);
+        if (pendingTip != null) {
+            drawHoveringText(pendingTip, mx, my, fontRendererObj);
+            GL11.glDisable(GL11.GL_LIGHTING);
         }
     }
 

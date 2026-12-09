@@ -26,13 +26,30 @@ public class ItemBlockTipSAAE extends ItemBlock {
     @SuppressWarnings({"rawtypes", "unchecked"})
     public void addInformation(ItemStack stack, EntityPlayer player, List list, boolean adv) {
         String base = getUnlocalizedName(stack);
-        list.add("§7" + LangSAAE.tr(base + ".tip"));
+        wrap(list, "§7", LangSAAE.tr(base + ".tip"));
         if (LangSAAE.shift()) {
             for (String l : LangSAAE.tr(base + ".tip.more").split("\\\\n")) {
-                list.add("§7" + l);
+                wrap(list, "§7", l);
             }
         } else {
             list.add(LangSAAE.tr("saae.tip.shift"));
+        }
+    }
+
+    /** Tooltip width, px: a long line is wrapped so the tooltip never runs off the screen. */
+    public static final int TIP_WIDTH = 240;
+
+    /** Adds `text` wrapped to TIP_WIDTH, each line with `prefix` (a colour). */
+    @SideOnly(Side.CLIENT)
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public static void wrap(List list, String prefix, String text) {
+        net.minecraft.client.gui.FontRenderer fr = net.minecraft.client.Minecraft.getMinecraft().fontRenderer;
+        if (fr == null) {
+            list.add(prefix + text);
+            return;
+        }
+        for (Object o : fr.listFormattedStringToWidth(text, TIP_WIDTH)) {
+            list.add(prefix + o);
         }
     }
 }

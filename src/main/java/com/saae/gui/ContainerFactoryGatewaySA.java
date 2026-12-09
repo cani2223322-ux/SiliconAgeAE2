@@ -19,7 +19,7 @@ import net.minecraftforge.fluids.FluidRegistry;
 public class ContainerFactoryGatewaySA extends Container {
 
     public static final int W = 340, H = 240;
-    public static final int BTN_MODE = 0, BTN_FEED = 1, BTN_LINE = 2, BTN_LINE10 = 70, LINES_UI = 28;
+    public static final int BTN_MODE = 0, BTN_FEED = 1, BTN_LINE = 2, BTN_LINE10 = 70, BTN_BYPRODUCTS = 60, LINES_UI = 28;
     /** The ints: online, the plant's block id and meta, mode, feed, lines; then per line PER of them. */
     static final int HEAD = 6, PER = 5;
     static final int L_FLUID = 0, L_PLANT = 1, L_ORDER = 2, L_ME = 3, L_KEEP = 4;
@@ -48,7 +48,7 @@ public class ContainerFactoryGatewaySA extends Container {
         v[1] = pt == null ? 0 : Block.getIdFromBlock(pt.getBlockType());
         v[2] = pt == null ? 0 : pt.getBlockMetadata();
         v[3] = tile.mode;
-        v[4] = tile.feed ? 1 : 0;
+        v[4] = (!tile.feed ? 0 : tile.feedOre ? 2 : 1) | (tile.byproducts ? 4 : 0);
         int n = Math.min(LINES_UI, tile.lines());
         v[5] = n;
         for (int l = 0; l < n; l++) {
@@ -108,8 +108,17 @@ public class ContainerFactoryGatewaySA extends Container {
         return got[3];
     }
 
+    /** 0 off, 1 the dust first, 2 the crushed ore first. */
+    public int feedMode() {
+        return got[4] & 3;
+    }
+
+    public boolean byproducts() {
+        return (got[4] & 4) != 0;
+    }
+
     public boolean feed() {
-        return got[4] != 0;
+        return (got[4] & 3) != 0;
     }
 
     @Override
@@ -118,6 +127,8 @@ public class ContainerFactoryGatewaySA extends Container {
             tile.toggleMode();
         } else if (id == BTN_FEED) {
             tile.toggleFeed();
+        } else if (id == BTN_BYPRODUCTS) {
+            tile.toggleByproducts();
         } else if (id >= BTN_LINE && id < BTN_LINE + LINES_UI * 2) {
             tile.changeKeep((id - BTN_LINE) / 2, (id - BTN_LINE) % 2 == 0 ? -1 : 1);
         } else if (id >= BTN_LINE10 && id < BTN_LINE10 + LINES_UI * 2) {

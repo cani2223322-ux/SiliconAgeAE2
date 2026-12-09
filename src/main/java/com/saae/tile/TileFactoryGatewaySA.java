@@ -90,6 +90,15 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     private long forced;
     public int mode = MODE_NORMAL;
     public boolean feed = true;
+    /** Feeding: the crushed ore first (else the dust - the plant's main material); the other one when the network has none of it. */
+    public boolean feedOre;
+    /** «Побочные»: what the plant holds of the lines that are off (made on the way by the lines that run) goes into the ME fluid storage. */
+    public boolean byproducts;
+
+    public void toggleByproducts() {
+        byproducts = !byproducts;
+        markDirty();
+    }
     /** Client: what the screen shows (set by the container). */
     public final int[] meHas = new int[LINES_MAX];
 
@@ -244,10 +253,27 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
                 }
             }
         }
+        if (byproducts && fluids != null) {
+            for (int l = 0; l < n; l++) {                     // a line that is off yet its product piles up: made on the way
+                if (order[l] > 0 || plant.meLineOn(l)) {
+                    continue;
+                }
+                Fluid f = plant.meLineFluid(l);
+                int got = f == null ? 0 : plant.meTake(l, BYPRODUCT_STEP, false);
+                if (got > 0) {
+                    IAEFluidStack left = fluids.injectItems(AEApi.instance().storage().createFluidStack(new FluidStack(f, got)),
+                            Actionable.MODULATE, src);
+                    plant.meTake(l, got - (left == null ? 0 : (int) left.getStackSize()), true);
+                }
+            }
+        }
         if (feed) {
             feed(items, fluids, src);
         }
     }
+
+    /** By-products taken in one go, mB. */
+    static final int BYPRODUCT_STEP = 64000;
 
     private static long has(IMEMonitor<IAEFluidStack> fluids, Fluid f) {
         IAEFluidStack a = fluids.getStorageList().findPrecise(AEApi.instance().storage().createFluidStack(new FluidStack(f, 1)));
@@ -266,6 +292,25 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             saved = -1;
             markDirty();
         }
+    }
+
+    /**
+     * What goes in for the material, in the order to take it: the plant's main one (the dust) first, with «руда» the others (the crushed
+     * ore) first. An older core without the variants: its one sample.
+     */
+    List<ItemStack> variants(int m) {
+        List<ItemStack> v = new ArrayList<ItemStack>();
+        try {
+            for (ItemStack s : plant.meMaterialVariants(m)) {
+                v.add(s);
+            }
+        } catch (AbstractMethodError e) {
+            v.add(plant.meMaterial(m));
+        }
+        if (feedOre && v.size() > 1) {
+            v.add(v.remove(0));
+        }
+        return v;
     }
 
     /** The lines the gateway switched on itself go off again. */
@@ -287,19 +332,23 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     /** A stack of each material and water from the network. */
     private void feed(IMEMonitor<IAEItemStack> items, IMEMonitor<IAEFluidStack> fluids, MachineSource src) {
         for (int m = 0; m < plant.meMaterials(); m++) {
-            int need = MATERIAL_KEEP - plant.meMaterialStock(m);
-            ItemStack sample = plant.meMaterial(m);
-            if (need <= 0 || sample == null) {
-                continue;
-            }
-            sample.stackSize = need;
-            IAEItemStack got = items.extractItems(AEApi.instance().storage().createItemStack(sample), Actionable.MODULATE, src);
-            if (got != null && got.getStackSize() > 0) {
-                ItemStack s = got.getItemStack();
-                s.stackSize = (int) got.getStackSize();
-                plant.meOffer(s);
-                if (s.stackSize > 0) {
-                    items.injectItems(AEApi.instance().storage().createItemStack(s), Actionable.MODULATE, src);
+            for (ItemStack sample : variants(m)) {
+                int need = MATERIAL_KEEP - plant.meMaterialStock(m);
+                if (need <= 0) {
+                    break;
+                }
+                if (sample == null) {
+                    continue;
+                }
+                sample.stackSize = need;
+                IAEItemStack got = items.extractItems(AEApi.instance().storage().createItemStack(sample), Actionable.MODULATE, src);
+                if (got != null && got.getStackSize() > 0) {
+                    ItemStack s = got.getItemStack();
+                    s.stackSize = (int) got.getStackSize();
+                    plant.meOffer(s);
+                    if (s.stackSize > 0) {
+                        items.injectItems(AEApi.instance().storage().createItemStack(s), Actionable.MODULATE, src);
+                    }
                 }
             }
         }
@@ -327,7 +376,14 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     }
 
     public void toggleFeed() {
-        feed = !feed;
+        if (feed && !feedOre) {                               // dust -> crushed ore -> off -> dust
+            feedOre = true;
+        } else if (feed) {
+            feed = false;
+        } else {
+            feed = true;
+            feedOre = false;
+        }
         markDirty();
     }
 
@@ -630,6 +686,8 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         NBTTagCompound t = nbt.getCompoundTag("saaeGateway");
         mode = t.getInteger("Mode");
         feed = !t.getBoolean("NoFeed");
+        feedOre = t.getBoolean("FeedOre");
+        byproducts = t.getBoolean("Byproducts");
         saved = t.hasKey("Saved") ? t.getLong("Saved") : -1;
         forced = t.getLong("Forced");
         int[] o = t.getIntArray("Order"), k = t.getIntArray("Keep");
@@ -651,6 +709,8 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         NBTTagCompound t = new NBTTagCompound();
         t.setInteger("Mode", mode);
         t.setBoolean("NoFeed", !feed);
+        t.setBoolean("FeedOre", feedOre);
+        t.setBoolean("Byproducts", byproducts);
         if (saved >= 0) {
             t.setLong("Saved", saved);
         }
