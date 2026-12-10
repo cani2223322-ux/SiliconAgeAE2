@@ -22,7 +22,7 @@
 
 **Нужно:** Silicon Age, Applied Energistics 2 rv3-beta-6, для хранения жидкостей — Extra Cells 2.
 
-> ⚠️ **Альфа-версия 0.1.2.**
+> ⚠️ **Альфа-версия 0.1.3.**
 
 ## English
 

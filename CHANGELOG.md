@@ -3,7 +3,7 @@
 Изменения, которые ещё не вышли в релизе, копятся в разделе «Не выпущено»; при следующем релизе он станет его описанием.
 Changes not yet released collect under "Unreleased"; at the next release it becomes its notes.
 
-## Не выпущено / Unreleased — 0.1.2-alpha
+## Не выпущено / Unreleased — 0.1.3-alpha
 
 - Исправлено наложение инвентаря игрока на таблицы МЭ-шлюза. У обычного завода переработки теперь 27 ячеек фильтра руд.
 - Fixed the player inventory drawing over gateway tables. The ordinary ore plant now has 27 ore filter slots.
