@@ -3,7 +3,13 @@
 Изменения, которые ещё не вышли в релизе, копятся в разделе «Не выпущено»; при следующем релизе он станет его описанием.
 Changes not yet released collect under "Unreleased"; at the next release it becomes its notes.
 
-## Не выпущено / Unreleased — 0.1.8
+## Не выпущено / Unreleased — 0.1.9
+
+- Один МЭ-мультиконтроллер обслуживает улучшенные химические заводы и оба завода электроники. Для этих заводов требуется ядро с поддержкой учёта партий химии и электроники.
+- В поле «Держать» можно задать до 100 000 предметов или вёдер на продукт. Кнопки «+» и «−» меняют запас на 1, с Shift на 10, с Ctrl на 100.
+- The same controller supports advanced chemical plants and both electronics plants with the updated core. Stock targets range from 0 to 100,000 items or buckets per product. Shift changes the target by 10 and Ctrl by 100.
+
+## 0.1.8
 
 - МЭ-мультиконтроллер распределяет партии между улучшенными заводами. Карта памяти связывает шлюзы в одной сети. Для учёта партий требуется обновлённое ядро.
 - The factory multicontroller shares orders between linked advanced ore plants and reconciles their production receipts after reconnecting.

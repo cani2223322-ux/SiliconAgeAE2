@@ -14,7 +14,7 @@ import net.minecraftforge.common.DimensionManager;
 /** Shared between dimensions; unloading a tile never releases its outstanding assignments. */
 public class FactoryGroupsSA extends WorldSavedData {
     static final String KEY = "saaeFactoryGroups";
-    public static final int LINES = 4;
+    public static final int LINES = 32;
     final Map<String, Group> groups = new LinkedHashMap<String, Group>();
 
     public FactoryGroupsSA(String key) {
@@ -53,7 +53,7 @@ public class FactoryGroupsSA extends WorldSavedData {
     }
     static final class Member {
         String key, plant;
-        int dim, x, y, z;
+        int dim, x, y, z, offset, lines = 4;
         boolean detach;
         final Lot[] lots = new Lot[LINES];
         boolean idle() {
@@ -65,7 +65,7 @@ public class FactoryGroupsSA extends WorldSavedData {
         NBTTagCompound save() {
             NBTTagCompound n = new NBTTagCompound();
             n.setString("key", key);
-            n.setString("plant", plant);
+            n.setString("plant", plant); n.setInteger("offset",offset); n.setInteger("lines",lines);
             n.setInteger("dim", dim);
             n.setInteger("x", x);
             n.setInteger("y", y);
@@ -79,7 +79,7 @@ public class FactoryGroupsSA extends WorldSavedData {
         static Member load(NBTTagCompound n) {
             Member m = new Member();
             m.key = n.getString("key");
-            m.plant = n.getString("plant");
+            m.plant = n.getString("plant"); m.offset=n.getInteger("offset"); m.lines=n.hasKey("lines") ? n.getInteger("lines") : 4;
             m.dim = n.getInteger("dim");
             m.x = n.getInteger("x");
             m.y = n.getInteger("y");

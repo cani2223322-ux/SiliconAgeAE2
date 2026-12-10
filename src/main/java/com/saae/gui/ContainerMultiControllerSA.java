@@ -13,7 +13,7 @@ import net.minecraft.nbt.NBTTagCompound;
 public class ContainerMultiControllerSA extends Container {
     final TileMultiControllerSA tile;
     private final InventoryBasic display = new InventoryBasic("multi", false, 1);
-    private int page, choices;
+    private int page, productPage, choices;
     private String selected = "", other = "";
     public ContainerMultiControllerSA(TileMultiControllerSA t) {
         tile = t;
@@ -42,7 +42,7 @@ public class ContainerMultiControllerSA extends Container {
             }
             n.setString("selected", selected);
             n.setInteger("choices", choices);
-            n.setInteger("page", page);
+            n.setInteger("page", page); n.setInteger("productPage",productPage);
             if (!n.equals(data())) {
                 ItemStack s = new ItemStack(Items.paper);
                 s.stackTagCompound = n;
@@ -70,17 +70,21 @@ public class ContainerMultiControllerSA extends Container {
             return false;
         NBTTagCompound n = data();
         if (button >= 0 && button < 16)
-            tile.adjust(button % 4, new int[] {-1, 1, -10, 10}[button / 4]);
+            tile.adjust(productPage*4 + button % 4, new int[] {-1, 1, -10, 10}[button / 4]);
+        else if (button>=40 && button<48) tile.adjust(productPage*4 + button%4, button<44 ? -100 : 100);
+        else if (button==35 || button==36) productPage=Math.max(0,Math.min(7,productPage+(button==35?-1:1)));
         else if (button == 16 || button == 17) {
             page = Math.max(0, Math.min(Math.max(0, (n.getInteger("count") - 1) / 4), page + (button == 17 ? 1 : -1)));
             selected = "";
-        } else if (button >= 20 && button < 24)
-            selected = n.getCompoundTag("row" + (button - 20)).getString("id");
+        } else if (button >= 20 && button < 24) {
+            NBTTagCompound row=n.getCompoundTag("row"+(button-20));
+            selected=row.getString("id"); productPage=row.getInteger("offset")/4;
+        }
         else if (button == 24 && !selected.isEmpty()) {
             tile.detach(selected);
             selected = "";
         } else if (button >= 30 && button < 34)
-            choices ^= 1 << (button - 30);
+            choices ^= 1 << (productPage*4+button-30);
         else if (button == 34 && !other.isEmpty())
             tile.merge(other, choices, p);
         else

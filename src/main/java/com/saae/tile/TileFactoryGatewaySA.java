@@ -753,7 +753,11 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     }
 
     void feedLot(int line, int remaining, IStorageGrid storage) {
-        if (!feed || remaining <= 0 || !(plant instanceof TileEntityFactoryAdvSC)) return;
+        if (!feed || remaining<=0) return;
+        if (!(plant instanceof TileEntityFactoryAdvSC)) {
+            feed(storage.getItemInventory(),storage.getFluidInventory(),new MachineSource(this));
+            return;
+        }
         MachineSource src = new MachineSource(this);
         int[][] material = {{0}, {1}, {3,4}, {2,4,5,6}};
         for (int m : material[line]) {

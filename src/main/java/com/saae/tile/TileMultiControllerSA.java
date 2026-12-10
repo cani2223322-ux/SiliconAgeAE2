@@ -17,6 +17,16 @@ import com.saae.tile.FactoryGroupsSA.*;
 import com.sc.init.ModItems;
 import com.sc.tileentity.FactoryMEJobsSC;
 import com.sc.tileentity.TileEntityFactoryAdvSC;
+import com.sc.tileentity.TileEntityFactorySC;
+import com.sc.tileentity.TileEntityFactoryElecSC;
+import com.sc.tileentity.TileEntityFactoryChemAdvSC;
+import com.sc.util.SiliconMaterial;
+import com.saae.item.ItemFluidDropSA;
+import appeng.api.config.Actionable;
+import appeng.api.storage.data.IAEFluidStack;
+import net.minecraftforge.fluids.Fluid;
+import net.minecraftforge.fluids.FluidStack;
+import static com.saae.tile.FactoryGroupsSA.LINES;
 import com.sc.util.Material;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,9 +40,24 @@ import net.minecraftforge.common.DimensionManager;
 
 public class TileMultiControllerSA extends TileFactoryGatewaySA {
     private static final Material[] PRODUCTS = {Material.MAGNESIUM, Material.ALUMINIUM, Material.STEEL, Material.TITANIUM};
-    private int advertised = -1;
+    private int advertised;
     public ItemStack product(int line) {
-        return ModItems.ingot.stackOf(PRODUCTS[line]);
+        if (line < ELECTRONICS) return ModItems.ingot.stackOf(PRODUCTS[line]);
+        if (line >= CHEMISTRY) return ItemFluidDropSA.of(fluid(line),1);
+        return line == ELECTRONICS+4 ? new ItemStack(ModItems.component("hfo2Die")) :
+            ModItems.siliconMaterial.stackOf(CHIPS[line-ELECTRONICS]);
+    }
+    public static final int ELECTRONICS=4, CHEMISTRY=10;
+    private static final SiliconMaterial[] CHIPS={SiliconMaterial.DIE,SiliconMaterial.TRANSISTOR,
+        SiliconMaterial.MEMORY_CHIP,SiliconMaterial.CONTROLLER,null,SiliconMaterial.PROCESSOR};
+    private static Fluid fluid(int line) { return TileEntityFactoryChemAdvSC.fluid(line-CHEMISTRY+1); }
+    public String productName(int line) {
+        return line < CHEMISTRY ? product(line).getDisplayName() : fluid(line).getLocalizedName(new FluidStack(fluid(line),1));
+    }
+    private static int offset(TileFactoryGatewaySA g) {
+        if (g.plant() instanceof TileEntityFactoryChemAdvSC) return CHEMISTRY;
+        if (g.plant() instanceof TileEntityFactoryElecSC) return ELECTRONICS;
+        return g.plant() instanceof TileEntityFactoryAdvSC ? 0 : -1;
     }
     private IGrid grid() {
         return getActionableNode() == null ? null : getActionableNode().getGrid();
@@ -79,7 +104,7 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
     }
     @Override
     boolean tokensAvailable() {
-        return advertised > 0 && active();
+        return advertised != 0 && active();
     }
     @Override
     public ItemStack getMachineRepresentation() {
@@ -109,22 +134,23 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
     }
     private TileFactoryGatewaySA reachable(Member m) {
         TileFactoryGatewaySA t = at(m.dim, m.x, m.y, m.z);
-        if (t == null || !t.online() || t.getActionableNode().getGrid() != grid() || !m.key.equals(t.gatewayId())
-            || !(t.plant() instanceof TileEntityFactoryAdvSC))
+        if (t == null || !hasJobApi(m.offset) || !t.online() || t.getActionableNode().getGrid() != grid() || !m.key.equals(t.gatewayId())
+            || offset(t) != m.offset || t.plant() == null || t.plant().meLines() != m.lines)
             return null;
         FactoryMEJobsSC jobs = jobs(t);
         return m.plant.equals(jobs.identity()) && m.key.equals(jobs.member()) ? t : null;
     }
-    private static boolean hasJobApi() {
+    private static boolean hasJobApi(int offset) {
         try {
-            Class.forName("com.sc.tileentity.FactoryMEJobsSC");
+            Class<?> api=Class.forName("com.sc.tileentity.FactoryMEJobsSC");
+            if(offset!=0) api.getMethod("of",TileEntityFactorySC.class);
             return true;
-        } catch (ClassNotFoundException olderCore) {
+        } catch (ReflectiveOperationException olderCore) {
             return false;
         }
     }
     private static FactoryMEJobsSC jobs(TileFactoryGatewaySA g) {
-        return FactoryMEJobsSC.of((TileEntityFactoryAdvSC) g.plant());
+        return offset(g)==0 ? FactoryMEJobsSC.of((TileEntityFactoryAdvSC)g.plant()) : FactoryMEJobsSC.of((TileEntityFactorySC)g.plant());
     }
     public String bind(TileFactoryGatewaySA t, EntityPlayer p) {
         if (!canConfigure(this, p) || !canConfigure(t, p))
@@ -133,9 +159,9 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
             return "network";
         if (!active())
             return "passive";
-        if (!(t.plant() instanceof TileEntityFactoryAdvSC))
+        if (offset(t)<0)
             return "unsupported";
-        if (!hasJobApi())
+        if (!hasJobApi(offset(t)))
             return "upgrade";
         if (t.hasLocalOrders())
             return "busy";
@@ -143,7 +169,7 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
         if (d.forMember(t.gatewayId()) != null || !jobs(t).bind(t.gatewayId()))
             return "bound";
         Member m = new Member();
-        m.key = t.gatewayId();
+        m.key = t.gatewayId(); m.offset=offset(t); m.lines=t.plant().meLines();
         m.plant = jobs(t).identity();
         m.x = t.xCoord;
         m.y = t.yCoord;
@@ -159,9 +185,8 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
         for (Member m : g.members) {
             TileFactoryGatewaySA t = reachable(m);
             if (t != null && !m.detach)
-                for (int l = 0; l < 4; l++)
-                    if (jobs(t).missingMachine(l) < 0)
-                        result |= 1 << l;
+                for (int l = 0; l < LINES; l++)
+                    if (l >= m.offset && l < m.offset+m.lines && jobs(t).missingMachine(l-m.offset)<0) result |= 1 << l;
         }
         return result;
     }
@@ -170,25 +195,46 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
         if (!online() || !active())
             return;
         int available = mask(group());
-        for (int l = 0; l < 4; l++)
+        for (int l = 0; l < LINES; l++)
             if ((available & 1 << l) != 0)
-                helper.addCraftingOption(this, itemOption(product(l)));
+                helper.addCraftingOption(this, l<CHEMISTRY ? itemOption(product(l)) : lineOption(fluid(l)));
     }
     @Override
     public boolean pushPattern(ICraftingPatternDetails pattern, InventoryCrafting table) {
         if (!(pattern instanceof FluidPatternDetails) || !active())
             return false;
         FluidPatternData data = ((FluidPatternDetails) pattern).data;
-        if (!data.isFactoryItem() || data.outputs.size() != 1)
+        if (data.outputs.size()!=1 || !data.isFactoryItem() && data.factoryFluid()==null)
             return false;
         Group g = group();
-        for (int l = 0; l < 4; l++)
-            if (product(l).isItemEqual(data.outputs.get(0)) && (mask(g) & 1 << l) != 0 && g.orders[l] < 1000000) {
-                g.orders[l]++;
+        for (int l = 0; l < LINES; l++)
+            if ((l<CHEMISTRY ? data.isFactoryItem() && product(l).isItemEqual(data.outputs.get(0)) :
+                    fluid(l).getName().equals(data.factoryFluid())) && (mask(g) & 1 << l)!=0 && g.orders[l]<=1000000-unit(l)) {
+                g.orders[l]+=unit(l);
                 FactoryGroupsSA.get().markDirty();
                 return true;
             }
         return false;
+    }
+    private static int unit(int l) { return l<CHEMISTRY ? 1 : BUCKET; }
+    private int stock(IStorageGrid storage,int l) {
+        if (l>=CHEMISTRY) {
+            if (storage.getFluidInventory()==null) return 0;
+            IAEFluidStack item=storage.getFluidInventory().getStorageList().findPrecise(
+                AEApi.instance().storage().createFluidStack(new FluidStack(fluid(l),1)));
+            return item==null ? 0 : (int)Math.min(Integer.MAX_VALUE,item.getStackSize());
+        }
+        IAEItemStack item=storage.getItemInventory().getStorageList().findPrecise(AEApi.instance().storage().createItemStack(product(l)));
+        return item==null ? 0 : (int)Math.min(Integer.MAX_VALUE,item.getStackSize());
+    }
+    private int deliver(IStorageGrid storage,int l,int amount,boolean cpu) {
+        if (amount<=0) return 0;
+        MachineSource src=new MachineSource(this);
+        if(l<CHEMISTRY || cpu) return putItems(storage.getItemInventory(),product(l),amount,src);
+        if(storage.getFluidInventory()==null) return 0;
+        IAEFluidStack left=storage.getFluidInventory().injectItems(AEApi.instance().storage().createFluidStack(
+            new FluidStack(fluid(l),amount)),Actionable.MODULATE,src);
+        return amount-(left==null ? 0 : (int)left.getStackSize());
     }
     @Override
     protected void networkTick() {
@@ -210,7 +256,7 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
             TileFactoryGatewaySA t = reachable(m);
             if (t == null)
                 continue;
-            for (int l = 0; l < 4; l++)
+            for (int l = 0; l < LINES; l++)
                 if (m.lots[l] != null)
                     settle(g, m, t, l, storage);
             if (m.detach && m.idle() && jobs(t).release(m.key)) {
@@ -219,46 +265,46 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
                 FactoryGroupsSA.get().markDirty();
             }
         }
-        for (int l = 0; l < 4; l++) {
-            IAEItemStack item = storage.getItemInventory().getStorageList().findPrecise(
-                AEApi.instance().storage().createItemStack(product(l)));
-            meHas[l] = item == null ? 0 : (int) Math.min(Integer.MAX_VALUE, item.getStackSize());
+        for (int l = 0; l < LINES; l++) {
+            meHas[l]=stock(storage,l);
             if ((flags & 1 << l) == 0)
                 continue;
             allocate(g, l, g.orders[l] - g.assigned(l, true), true);
-            allocate(g, l, g.keep[l] - meHas[l] - g.assigned(l, false), false);
+            int shortage = g.keep[l] * unit(l) - meHas[l];
+            if (shortage > 0) allocate(g, l, shortage - g.assigned(l, false), false);
         }
     }
     private void settle(Group g, Member m, TileFactoryGatewaySA t, int l, IStorageGrid storage) {
         Lot lot = m.lots[l];
         FactoryMEJobsSC j = jobs(t);
-        if (!lot.id.equals(j.ticket(l))) {
-            if (j.closedAmount(l, lot.id) == lot.goal) {
+        int local=l-m.offset;
+        if (!lot.id.equals(j.ticket(local))) {
+            if (j.closedAmount(local, lot.id) == lot.goal) {
                 if (lot.cpu)
                     g.orders[l] = Math.max(0, g.orders[l] - (lot.goal - lot.sent));
                 m.lots[l] = null;
                 FactoryGroupsSA.get().markDirty();
-            } else if (lot.sent == 0 && j.ticket(l).isEmpty()) {
-                j.begin(m.key, l, lot.id, lot.goal);
+            } else if (lot.sent == 0 && j.ticket(local).isEmpty()) {
+                j.begin(m.key, local, lot.id, lot.goal);
             }
             return;
         }
-        if (lot.sent > j.delivered(l) && !j.acknowledge(l, lot.id, lot.sent))
+        if (lot.sent > j.delivered(local) && !j.acknowledge(local, lot.id, lot.sent))
             return;
         int old = lot.sent;
-        lot.sent = j.delivered(l);
-        t.feedLot(l, lot.goal - j.produced(l), storage);
+        lot.sent = j.delivered(local);
+        t.feedLot(local, lot.goal - j.produced(local), storage);
         {
             int accepted =
-                putItems(storage.getItemInventory(), product(l), j.produced(l) - lot.sent, new MachineSource(this));
+                deliver(storage,l,j.produced(local)-lot.sent,lot.cpu);
             if (accepted > 0) {
                 lot.sent += accepted;
-                j.acknowledge(l, lot.id, lot.sent);
+                j.acknowledge(local, lot.id, lot.sent);
             }
         }
         if (lot.cpu)
             g.orders[l] = Math.max(0, g.orders[l] - (lot.sent - old));
-        if (lot.sent == lot.goal && j.close(l, lot.id))
+        if (lot.sent == lot.goal && j.close(local, lot.id))
             m.lots[l] = null;
         if (old != lot.sent || m.lots[l] == null)
             FactoryGroupsSA.get().markDirty();
@@ -272,17 +318,17 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
             for (int i = 0; i < count && needed > 0; i++) {
                 int index = (start + i) % count;
                 Member m = g.members.get(index);
-                if (m.detach || m.lots[l] != null)
+                if (m.detach || m.lots[l] != null || l<m.offset || l>=m.offset+m.lines)
                     continue;
                 TileFactoryGatewaySA t = reachable(m);
-                if (t == null || jobs(t).missingMachine(l) >= 0)
+                if (t == null || jobs(t).missingMachine(l-m.offset) >= 0)
                     continue;
-                int state = jobs(t).state(l);
+                int state = jobs(t).state(l-m.offset);
                 boolean waiting = state >= TileEntityFactoryAdvSC.L_STOPPED && state <= TileEntityFactoryAdvSC.L_LYE;
                 if (waiting != (pass == 1))
                     continue;
-                Lot lot = new Lot(FactoryGroupsSA.id(), Math.min(10, needed), cpu);
-                if (jobs(t).begin(m.key, l, lot.id, lot.goal)) {
+                Lot lot = new Lot(FactoryGroupsSA.id(), Math.min(10*unit(l), needed), cpu);
+                if (jobs(t).begin(m.key, l-m.offset, lot.id, lot.goal)) {
                     m.lots[l] = lot;
                     needed -= lot.goal;
                     g.cursor = (index + 1) % count;
@@ -304,17 +350,17 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
         n.setBoolean("leader", g.leader);
         n.setBoolean("online", online());
         n.setBoolean("conflict", leaders().size() > 1);
-        n.setIntArray("stock", java.util.Arrays.copyOf(meHas, 4));
+        n.setIntArray("stock", java.util.Arrays.copyOf(meHas, LINES));
         n.setIntArray("keep", g.keep.clone());
         n.setIntArray("orders", g.orders.clone());
-        int[] assigned = new int[4], available = new int[4];
+        int[] assigned = new int[LINES], available = new int[LINES];
         for (Member m : g.members) {
             TileFactoryGatewaySA t = reachable(m);
-            for (int l = 0; l < 4; l++)
-                if (t != null && !m.detach && jobs(t).missingMachine(l) < 0)
+            for (int l = 0; l < LINES; l++)
+                if (t != null && !m.detach && l>=m.offset && l<m.offset+m.lines && jobs(t).missingMachine(l-m.offset) < 0)
                     available[l]++;
         }
-        for (int l = 0; l < 4; l++) assigned[l] = g.assigned(l, true) + g.assigned(l, false);
+        for (int l = 0; l < LINES; l++) assigned[l] = g.assigned(l, true) + g.assigned(l, false);
         n.setIntArray("assigned", assigned);
         n.setIntArray("available", available);
         for (Group rival : mergeCandidates(g)) {
@@ -332,18 +378,27 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
             row.setBoolean("online", t != null);
             row.setString("pos", m.dim + " / " + m.x + ", " + m.y + ", " + m.z);
             row.setBoolean("detach", m.detach);
-            for (int l = 0; l < 4; l++) {
-                row.setInteger("missing" + l, t == null ? -1 : jobs(t).missingMachine(l));
-                row.setInteger("state" + l, t == null ? -1 : jobs(t).state(l));
+            row.setInteger("offset",m.offset);
+            row.setInteger("lines",m.lines);
+            for (int iLine=0;iLine<m.lines;iLine++) {
+                int l=m.offset+iLine;
+                int missing=t==null ? -1 : jobs(t).missingMachine(iLine);
+                row.setInteger("missing"+l,missing);
+                row.setInteger("state"+l,t==null ? -1 : jobs(t).state(iLine));
+                if (missing>=0 && m.offset!=0) {
+                    com.sc.machine.MachineType type=((TileEntityFactorySC)t.plant()).kind(missing);
+                    row.setString("machine"+l,new ItemStack(com.sc.block.BlockMachineSC.blockFor(type),1,
+                        com.sc.block.BlockMachineSC.metaFor(type)).getUnlocalizedName());
+                }
             }
             n.setTag("row" + i, row);
         }
         return n;
     }
     public void adjust(int l, int step) {
-        if (active() && l >= 0 && l < 4) {
+        if (active() && l >= 0 && l < LINES) {
             Group g = group();
-            g.keep[l] = Math.max(0, Math.min(MAX_KEEP, g.keep[l] + step));
+            g.keep[l] = Math.max(0, Math.min(100000, g.keep[l] + step));
             FactoryGroupsSA.get().markDirty();
         }
     }
@@ -380,7 +435,7 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
             if (!leaders().contains(source) || remote == null || !canConfigure(remote, p))
                 return false;
         }
-        for (int l = 0; l < 4; l++) {
+        for (int l = 0; l < LINES; l++) {
             if ((mask & 1 << l) != 0)
                 g.keep[l] = source.keep[l];
             g.orders[l] += source.orders[l];
