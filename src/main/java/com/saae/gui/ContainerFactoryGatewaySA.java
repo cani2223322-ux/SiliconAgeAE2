@@ -1,6 +1,9 @@
 package com.saae.gui;
 
+import java.util.List;
+
 import com.saae.tile.TileFactoryGatewaySA;
+import com.sc.tileentity.TileEntityFactorySC;
 
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayer;
@@ -17,6 +20,9 @@ import net.minecraftforge.fluids.FluidRegistry;
  * The ME Factory Gateway's screen: no slots - the plant's lines with their stock, orders, what the network holds and the stock to keep.
  * The numbers go to the client as progress-bar shorts, each int as two halves. Buttons (enchantItem): 0 the mode, 1 the feeding, then
  * per line «−» / «+» a bucket (2 + 2l, 3 + 2l) and with Shift ten (70 + 2l, 71 + 2l).
+ * At the ordinary ore plant (ore mode, 2026-12-10): no player inventory; the chosen ores and the ores the plant takes now go to the
+ * client in hidden slots, the screen shows them as a list and a drop-down; buttons: 1 the feeding, 2 + k add the candidate k,
+ * 70 + i remove the chosen ore i.
  */
 public class ContainerFactoryGatewaySA extends Container {
 
@@ -26,10 +32,11 @@ public class ContainerFactoryGatewaySA extends Container {
     static final int HEAD = 7, PER = 7;
     static final int L_FLUID = 0, L_PLANT = 1, L_ORDER = 2, L_ME = 3, L_KEEP = 4, L_ITEM = 5, L_META = 6;
 
-    static final int ORE_X = 8, INV_X = 171, SLOT_Y = 99, HOTBAR_Y = SLOT_Y + 58;
-    static final int SLOT_COLUMNS = 9, ORE_ROWS = TileFactoryGatewaySA.ORE_FILTER_SLOTS / SLOT_COLUMNS;
-    private static final int ORES = TileFactoryGatewaySA.ORE_FILTER_SLOTS;
-    private final InventoryBasic oreView;
+    /** Ore mode: how many candidates travel, where the hidden slots are; the buttons (the ids are a byte). */
+    public static final int CANDIDATES = 64, HIDDEN_XY = -10000, BTN_ORE_ADD = 2, BTN_ORE_DEL = 70;
+    public static final int ORES = TileFactoryGatewaySA.ORE_FILTER_SLOTS;
+    private final InventoryBasic oreView, candView;
+    private int candTimer;
 
     public final TileFactoryGatewaySA tile;
     private final int[] sent = new int[HEAD + LINES_UI * PER];
@@ -40,29 +47,44 @@ public class ContainerFactoryGatewaySA extends Container {
     public ContainerFactoryGatewaySA(InventoryPlayer inv, TileFactoryGatewaySA tile, boolean oreMode) {
         this.tile = tile;
         oreView = oreMode ? new InventoryBasic("oreFilter", false, ORES) : null;
+        candView = oreMode ? new InventoryBasic("oreCandidates", false, CANDIDATES) : null;
         java.util.Arrays.fill(sent, Integer.MIN_VALUE);
         if (!oreMode) {
             return;
         }
         for (int i = 0; i < ORES; i++) {
-            addSlotToContainer(new Slot(oreView, i, ORE_X + i % SLOT_COLUMNS * 18, SLOT_Y + i / SLOT_COLUMNS * 18) {
-                @Override
-                public boolean isItemValid(ItemStack stack) {
-                    return false;
-                }
+            addSlotToContainer(new Hidden(oreView, i));
+        }
+        for (int i = 0; i < CANDIDATES; i++) {
+            addSlotToContainer(new Hidden(candView, i));
+        }
+    }
 
-                @Override
-                public boolean canTakeStack(EntityPlayer player) {
-                    return false;
-                }
-            });
+    /** A slot only to carry an item to the client: far off the window, nothing goes in or out. */
+    static final class Hidden extends Slot {
+        Hidden(InventoryBasic inv, int i) {
+            super(inv, i, HIDDEN_XY, HIDDEN_XY);
         }
-        for (int i = 0; i < 27; i++) {
-            addSlotToContainer(new Slot(inv, i + 9, INV_X + i % SLOT_COLUMNS * 18, SLOT_Y + i / SLOT_COLUMNS * 18));
+
+        @Override
+        public boolean isItemValid(ItemStack stack) {
+            return false;
         }
-        for (int i = 0; i < SLOT_COLUMNS; i++) {
-            addSlotToContainer(new Slot(inv, i, INV_X + i * 18, HOTBAR_Y));
+
+        @Override
+        public boolean canTakeStack(EntityPlayer player) {
+            return false;
         }
+    }
+
+    /** Client: the chosen ore in cell i (null - empty). */
+    public ItemStack chosenOre(int i) {
+        return oreView == null ? null : oreView.getStackInSlot(i);
+    }
+
+    /** Client: the k-th ore the plant takes now (null - the list ended). */
+    public ItemStack candidate(int k) {
+        return candView == null ? null : candView.getStackInSlot(k);
     }
 
     @Override
@@ -97,15 +119,32 @@ public class ContainerFactoryGatewaySA extends Container {
         return v;
     }
 
+    /** Server: the chosen ores and (once a second) the ores the plant takes now into the hidden slots. */
+    void refreshOres() {
+        for (int i = 0; i < ORES; i++) {
+            ItemStack example = tile.oreExample(i);
+            if (!ItemStack.areItemStacksEqual(example, oreView.getStackInSlot(i))) {
+                oreView.setInventorySlotContents(i, example);
+            }
+        }
+        if (candTimer-- > 0) {
+            return;
+        }
+        candTimer = 20;
+        TileEntityFactorySC plant = tile.plant() instanceof TileEntityFactorySC ? (TileEntityFactorySC) tile.plant() : null;
+        List<ItemStack> list = TileFactoryGatewaySA.oreCandidates(plant, CANDIDATES);
+        for (int k = 0; k < CANDIDATES; k++) {
+            ItemStack s = k < list.size() ? list.get(k) : null;
+            if (!ItemStack.areItemStacksEqual(s, candView.getStackInSlot(k))) {
+                candView.setInventorySlotContents(k, s);
+            }
+        }
+    }
+
     @Override
     public void detectAndSendChanges() {
         if (oreMode()) {
-            for (int i = 0; i < ORES; i++) {
-                ItemStack example = tile.oreExample(i);
-                if (!ItemStack.areItemStacksEqual(example, oreView.getStackInSlot(i))) {
-                    oreView.setInventorySlotContents(i, example);
-                }
-            }
+            refreshOres();
         }
         super.detectAndSendChanges();
         int[] v = now();
@@ -174,8 +213,17 @@ public class ContainerFactoryGatewaySA extends Container {
 
     @Override
     public boolean enchantItem(EntityPlayer p, int id) {
-        if (oreMode() && id != BTN_FEED) {
-            return false;
+        if (oreMode()) {
+            if (id == BTN_FEED) {
+                tile.toggleFeed();
+            } else if (id >= BTN_ORE_ADD && id < BTN_ORE_ADD + CANDIDATES) {
+                tile.addOreExample(candView.getStackInSlot(id - BTN_ORE_ADD));
+            } else if (id >= BTN_ORE_DEL && id < BTN_ORE_DEL + ORES) {
+                tile.setOreExample(id - BTN_ORE_DEL, null);
+            } else {
+                return false;
+            }
+            return true;
         }
         if (id == BTN_MODE) {
             tile.toggleMode();
@@ -195,31 +243,11 @@ public class ContainerFactoryGatewaySA extends Container {
 
     @Override
     public ItemStack slotClick(int slot, int button, int mode, EntityPlayer player) {
-        if (slot >= 0 && !oreMode()) {
-            return null;
-        }
-        if (slot >= 0 && slot < ORES) {
-            if (mode == 0 && !tile.getWorldObj().isRemote) {
-                tile.setOreExample(slot, button == 1 ? null : player.inventory.getItemStack());
-            }
-            return null;
-        }
-        return super.slotClick(slot, button, mode, player);
+        return slot >= 0 ? null : super.slotClick(slot, button, mode, player);   // no real slots: the screen draws the lists itself
     }
 
     @Override
     public ItemStack transferStackInSlot(EntityPlayer p, int index) {
-        if (oreMode() && !tile.getWorldObj().isRemote && index >= ORES && index < inventorySlots.size()) {
-            ItemStack stack = ((Slot) inventorySlots.get(index)).getStack();
-            if (stack != null) {
-                for (int i = 0; i < ORES; i++) {
-                    if (tile.oreExample(i) == null) {
-                        tile.setOreExample(i, stack);
-                        break;
-                    }
-                }
-            }
-        }
         return null;
     }
 }

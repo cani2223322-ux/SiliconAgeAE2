@@ -170,6 +170,63 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         markDirty();
     }
 
+    /** Adds an ore to the first free cell (nothing if it is already there or the list is full); @return it was added. */
+    public boolean addOreExample(ItemStack sample) {
+        if (sample == null || !TileEntityFactorySC.hasOrePrefix(sample, "ore")) {
+            return false;
+        }
+        int free = -1;
+        for (int i = 0; i < oreFilter.length; i++) {
+            if (oreFilter[i] == null) {
+                free = free < 0 ? i : free;
+            } else if (oreFilter[i].isItemEqual(sample) && ItemStack.areItemStackTagsEqual(oreFilter[i], sample)) {
+                return false;
+            }
+        }
+        if (free < 0) {
+            return false;
+        }
+        setOreExample(free, sample);
+        return true;
+    }
+
+    /** The ores of the ore dictionary («ore*») the ordinary ore plant takes now - for the gateway's drop-down list, at most `max`. */
+    public static List<ItemStack> oreCandidates(TileEntityFactorySC factory, int max) {
+        List<ItemStack> out = new ArrayList<ItemStack>();
+        if (factory == null || !factory.formed()) {
+            return out;
+        }
+        for (String name : net.minecraftforge.oredict.OreDictionary.getOreNames()) {
+            if (!name.startsWith("ore")) {
+                continue;
+            }
+            for (ItemStack s : net.minecraftforge.oredict.OreDictionary.getOres(name)) {
+                if (s == null || s.getItem() == null) {
+                    continue;
+                }
+                ItemStack sample = s.copy();
+                sample.stackSize = 1;
+                if (sample.getItemDamage() == net.minecraftforge.oredict.OreDictionary.WILDCARD_VALUE) {
+                    sample.setItemDamage(0);
+                }
+                boolean seen = false;
+                for (ItemStack o : out) {
+                    if (o.isItemEqual(sample)) {
+                        seen = true;
+                        break;
+                    }
+                }
+                if (!seen && factory.meAcceptsOre(sample)) {
+                    out.add(sample);
+                    if (out.size() >= max) {
+                        return out;
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
     public ItemStack lineItem(int line) {
         try {
             return plant.meLineItem(line);

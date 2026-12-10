@@ -7,6 +7,8 @@ Changes not yet released collect under "Unreleased"; at the next release it beco
 
 - Исправлено наложение инвентаря игрока на таблицы МЭ-шлюза. У обычного завода переработки теперь 27 ячеек фильтра руд.
 - Fixed the player inventory drawing over gateway tables. The ordinary ore plant now has 27 ore filter slots.
+- МЭ-шлюз обычного завода переработки: в окне больше нет инвентаря игрока. Руды выбираются кнопкой «Добавить руду» из выпадающего списка с поиском. В списке только руды, которые завод может переработать сейчас. Выбранные руды показаны строками, убрать — крестиком или ПКМ. Руда, которую завод сейчас не берёт, помечена «не берёт».
+- The ordinary ore plant's ME gateway: no player inventory in the window. Ores are picked with «Add an ore» from a drop-down list with a search, listing only the ores the plant can process now. The chosen ores are shown as rows, removed with the cross or a right-click. An ore the plant doesn't take now is marked «not taken».
 
 ## 0.1.1-alpha — 2026-12-10
 

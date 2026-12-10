@@ -109,11 +109,30 @@ public final class SelfTestSAAE {
             boolean oreWindow = com.saae.tile.TileFactoryGatewaySA.supportsOreFilter(factory);
             com.saae.gui.ContainerFactoryGatewaySA container = new com.saae.gui.ContainerFactoryGatewaySA(inv, oreGateway, oreWindow);
             boolean ordinaryOre = factory == orePlant;
-            if (oreWindow == ordinaryOre && container.inventorySlots.size() == (ordinaryOre ? 27 + 36 : 0)) {
+            boolean playerSlots = false;
+            for (Object o : container.inventorySlots) {
+                playerSlots |= ((net.minecraft.inventory.Slot) o).inventory == inv;
+            }
+            int hidden = com.saae.gui.ContainerFactoryGatewaySA.ORES + com.saae.gui.ContainerFactoryGatewaySA.CANDIDATES;
+            if (oreWindow == ordinaryOre && !playerSlots && container.inventorySlots.size() == (ordinaryOre ? hidden : 0)) {
                 rightWindows++;
             }
         }
-        check(rightWindows == factories.length, "all six plants open the correct gateway: 27 ore slots and inventory only at the ordinary ore plant");
+        check(rightWindows == factories.length,
+                "all six plants open the correct gateway: no player inventory; hidden ore and candidate slots only at the ordinary ore plant");
+        com.saae.tile.TileFactoryGatewaySA pick = new com.saae.tile.TileFactoryGatewaySA();
+        boolean added = pick.addOreExample(new ItemStack(net.minecraft.init.Blocks.iron_ore, 5));
+        boolean twice = pick.addOreExample(new ItemStack(net.minecraft.init.Blocks.iron_ore));
+        boolean stick = pick.addOreExample(new ItemStack(Items.stick));
+        boolean gold = pick.addOreExample(new ItemStack(net.minecraft.init.Blocks.gold_ore));
+        com.saae.gui.ContainerFactoryGatewaySA pickWindow = new com.saae.gui.ContainerFactoryGatewaySA(inv, pick, true);
+        boolean removed = pickWindow.enchantItem(null, com.saae.gui.ContainerFactoryGatewaySA.BTN_ORE_DEL);
+        boolean refused = !pickWindow.enchantItem(null, com.saae.gui.ContainerFactoryGatewaySA.BTN_MODE);
+        boolean unformed = com.saae.tile.TileFactoryGatewaySA.oreCandidates(new com.sc.tileentity.TileEntityFactorySC(), 64).isEmpty()
+                && com.saae.tile.TileFactoryGatewaySA.oreCandidates(null, 64).isEmpty();
+        check(added && !twice && !stick && gold && pick.oreExample(0) == null && pick.oreExample(1) != null && pick.oreExample(1).stackSize == 1
+                        && removed && refused && unformed,
+                "ore list: added once, ores only, removed by its button; other buttons refused; an unformed plant offers no ores");
         com.saae.tile.TileFactoryGatewaySA g = new com.saae.tile.TileFactoryGatewaySA();
         g.changeKeep(2, 10);
         g.changeKeep(2, -3);
