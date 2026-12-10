@@ -57,7 +57,7 @@ public final class SelfTestSAAE {
     }
 
     /** The ME Factory Gateway: drops, a line's crafting option, its settings kept in NBT. */
-    private static void gateway() {
+    private static void gateway() throws Exception {
         net.minecraftforge.fluids.Fluid ox = com.sc.init.ModFluids.oxygen;
         ItemStack d = com.saae.item.ItemFluidDropSA.of(ox, 1000);
         check(ModSAAE.gateway != null && ModSAAE.drop != null && d.stackSize == 1000 && com.saae.item.ItemFluidDropSA.fluidOf(d) == ox
@@ -69,8 +69,14 @@ public final class SelfTestSAAE {
                 && back != null && back.isFactory() && ox.getName().equals(back.factoryFluid())
                 && det.equals(com.saae.tile.TileFactoryGatewaySA.lineOption(ox)),
                 "a plant line's crafting option: an order token in, a bucket of drops out, read back as a factory line");
-        com.sc.tileentity.TileEntityFactorySC orePlant = new com.sc.tileentity.TileEntityFactorySC();
-        com.sc.tileentity.TileEntityFactoryAdvSC metals = new com.sc.tileentity.TileEntityFactoryAdvSC();
+        com.sc.tileentity.TileEntityFactorySC orePlant = new com.sc.tileentity.TileEntityFactorySC() {
+            @Override public net.minecraft.block.Block getBlockType() { return net.minecraft.init.Blocks.iron_block; }
+            @Override public int getBlockMetadata() { return 0; }
+        };
+        com.sc.tileentity.TileEntityFactoryAdvSC metals = new com.sc.tileentity.TileEntityFactoryAdvSC() {
+            @Override public net.minecraft.block.Block getBlockType() { return net.minecraft.init.Blocks.iron_block; }
+            @Override public int getBlockMetadata() { return 0; }
+        };
         com.sc.tileentity.TileEntityFactoryElecSC electronics = new com.sc.tileentity.TileEntityFactoryElecSC();
         com.sc.tileentity.TileEntityFactoryElecAdvSC advancedElectronics = new com.sc.tileentity.TileEntityFactoryElecAdvSC();
         ItemStack die = electronics.meLineItem(0);
@@ -104,23 +110,43 @@ public final class SelfTestSAAE {
         com.sc.tileentity.FactoryMeSC[] factories = {orePlant, metals, electronics, advancedElectronics,
                 new com.sc.tileentity.TileEntityFactoryChemSC(), new com.sc.tileentity.TileEntityFactoryChemAdvSC()};
         net.minecraft.entity.player.InventoryPlayer inv = new net.minecraft.entity.player.InventoryPlayer(null);
+        boolean improvedOreApi;
+        try {
+            com.sc.tileentity.TileEntityFactorySC.class.getMethod("meOreLine");
+            improvedOreApi = true;
+        } catch (NoSuchMethodException legacy) {
+            improvedOreApi = false;
+        }
+        java.lang.reflect.Field target = com.saae.tile.TileFactoryGatewaySA.class.getDeclaredField("plant");
+        target.setAccessible(true);
         int rightWindows = 0;
         for (com.sc.tileentity.FactoryMeSC factory : factories) {
             boolean oreWindow = com.saae.tile.TileFactoryGatewaySA.supportsOreFilter(factory);
             com.saae.gui.ContainerFactoryGatewaySA container = new com.saae.gui.ContainerFactoryGatewaySA(inv, oreGateway, oreWindow);
-            boolean ordinaryOre = factory == orePlant;
+            boolean expectOres = factory == orePlant || (factory == metals && improvedOreApi);
+            if (factory == orePlant || factory == metals) {
+                target.set(oreGateway, factory);
+                container.detectAndSendChanges();
+                boolean before = oreGateway.oreLineOn();
+                boolean switched = container.enchantItem(null, com.saae.gui.ContainerFactoryGatewaySA.BTN_ORE_LINE);
+                boolean canSwitch = factory == metals && improvedOreApi;
+                boolean correctSwitch = canSwitch ? oreGateway.oreLineOn() != before : oreGateway.oreLineOn() == before;
+                check(switched == canSwitch && correctSwitch && (factory != orePlant || before == !orePlant.off()),
+                        "gateway synchronizes and respects the ore switch: " + (factory == orePlant ? "ordinary" : "improved"));
+            }
             boolean playerSlots = false;
             for (Object o : container.inventorySlots) {
                 playerSlots |= ((net.minecraft.inventory.Slot) o).inventory == inv;
             }
             int hidden = com.saae.gui.ContainerFactoryGatewaySA.ORES + com.saae.gui.ContainerFactoryGatewaySA.CANDIDATES;
-            if (oreWindow == ordinaryOre && !playerSlots && container.inventorySlots.size() == (ordinaryOre ? hidden : 0)) {
+            if (oreWindow == expectOres && !playerSlots && container.inventorySlots.size() == (expectOres ? hidden : 0)) {
                 rightWindows++;
             }
         }
         check(rightWindows == factories.length,
-                "all six plants open the correct gateway: no player inventory; hidden ore and candidate slots only at the ordinary ore plant");
+                "all six plants open the correct gateway: no player inventory; hidden ore and candidate slots at ore-capable plants");
         com.saae.tile.TileFactoryGatewaySA pick = new com.saae.tile.TileFactoryGatewaySA();
+        target.set(pick, orePlant);
         boolean added = pick.addOreExample(new ItemStack(net.minecraft.init.Blocks.iron_ore, 5));
         boolean twice = pick.addOreExample(new ItemStack(net.minecraft.init.Blocks.iron_ore));
         boolean stick = pick.addOreExample(new ItemStack(Items.stick));

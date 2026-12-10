@@ -151,8 +151,55 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         return supportsOreFilter(findPlant());
     }
 
+    /** The plant has a line for any ore: the ore list (the ordinary plant - only it; the Improved one - a tab beside its ingot lines). */
     public static boolean supportsOreFilter(FactoryMeSC factory) {
-        return factory instanceof TileEntityFactorySC && factory.meLines() == 0;
+        if (!(factory instanceof TileEntityFactorySC)) {
+            return false;
+        }
+        try {
+            return ((TileEntityFactorySC) factory).meOreLine();
+        } catch (NoSuchMethodError e) {
+            return factory.meLines() == 0;                    // an older Silicon Age: only the ordinary plant
+        }
+    }
+
+    /** Only the ore list (the ordinary plant), no lines to order. */
+    public boolean oreOnly() {
+        return oreMode() && lines() == 0;
+    }
+
+    public boolean hasOreList() {
+        for (ItemStack s : oreFilter) {
+            if (s != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The plant's ores' line switch (the Improved plant; the ordinary one has the plant's own switch). */
+    public boolean oreLineOn() {
+        if (!oreMode()) {
+            return false;
+        }
+        TileEntityFactorySC factory = (TileEntityFactorySC) plant;
+        // The ordinary plant uses its main switch, including on the v65 core.
+        return lines() == 0 ? !factory.off() : factory.meOreLineOn();
+    }
+
+    public void toggleOreLine() {
+        if (oreMode() && lines() > 0) {
+            ((TileEntityFactorySC) plant).meSetOreLineOn(!oreLineOn());
+        }
+    }
+
+    /** The machine kind the line lacks (-1: none, or an older Silicon Age). */
+    public int lineLacks(int line) {
+        try {
+            return plant instanceof TileEntityFactorySC ? ((TileEntityFactorySC) plant).meLineLacks(line) : -1;
+        } catch (NoSuchMethodError e) {
+            return -1;
+        }
     }
 
     public ItemStack oreExample(int slot) {
@@ -190,7 +237,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         return true;
     }
 
-    /** The ores of the ore dictionary («ore*») the ordinary ore plant takes now - for the gateway's drop-down list, at most `max`. */
+    /** The ores of the ore dictionary («ore*») the plant's ore line can process - for the gateway's drop-down list, at most `max`. */
     public static List<ItemStack> oreCandidates(TileEntityFactorySC factory, int max) {
         List<ItemStack> out = new ArrayList<ItemStack>();
         if (factory == null || !factory.formed()) {
@@ -216,7 +263,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
                         break;
                     }
                 }
-                if (!seen && factory.meAcceptsOre(sample)) {
+                if (!seen && canProcess(factory, sample)) {
                     out.add(sample);
                     if (out.size() >= max) {
                         return out;
@@ -225,6 +272,14 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             }
         }
         return out;
+    }
+
+    private static boolean canProcess(TileEntityFactorySC factory, ItemStack sample) {
+        try {
+            return factory.meCanProcessOre(sample);
+        } catch (NoSuchMethodError e) {
+            return factory.meAcceptsOre(sample);
+        }
     }
 
     public ItemStack lineItem(int line) {
@@ -299,7 +354,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         IMEMonitor<IAEItemStack> items = sg.getItemInventory();
         IMEMonitor<IAEFluidStack> fluids = sg.getFluidInventory();
         MachineSource src = new MachineSource(this);
-        if (oreMode()) {
+        if (oreOnly()) {
             workOre((TileEntityFactorySC) plant, items, fluids, src);
             return;
         }
@@ -378,8 +433,12 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             }
         }
         if (itemLines) {
-            if (byproducts) {
+            boolean oreList = oreMode() && hasOreList();
+            if (byproducts || oreList) {                      // the ores' line's products go to ME; the ingot lines' wanted ones stay
                 exportItems((TileEntityFactorySC) plant, items, src, true);
+            }
+            if (oreList && feed && ((TileEntityFactorySC) plant).meWorking()) {
+                feedOreList((TileEntityFactorySC) plant, items, src);
             }
         } else if (byproducts && fluids != null) {
             for (int l = 0; l < n; l++) {                     // a line that is off yet its product piles up: made on the way
@@ -452,6 +511,12 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         if (!feed || !factory.meWorking()) {
             return;
         }
+        feedOreList(factory, items, src);
+        feedFluids(factory, factory.meFeedFluids(), fluids, src);
+    }
+
+    /** The listed ores the plant takes now, ORE_BUFFER of each in its inputs. */
+    private void feedOreList(TileEntityFactorySC factory, IMEMonitor<IAEItemStack> items, MachineSource src) {
         for (int i = 0; i < ORE_FILTER_SLOTS; i++) {
             ItemStack sample = oreExample((nextOre + i) % ORE_FILTER_SLOTS);
             if (sample == null) {
@@ -463,7 +528,6 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             }
         }
         nextOre = (nextOre + 1) % ORE_FILTER_SLOTS;
-        feedFluids(factory, factory.meFeedFluids(), fluids, src);
     }
 
     /** By-products taken in one go, mB. */
@@ -538,7 +602,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
                 if (need <= 0) {
                     break;
                 }
-                if (sample == null) {
+                if (sample == null || !materialWanted(m)) {
                     continue;
                 }
                 if (itemLines()) {
@@ -554,6 +618,14 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         if (plant instanceof TileEntityFactorySC) {
             TileEntityFactorySC factory = (TileEntityFactorySC) plant;
             feedFluids(factory, itemLines() ? plant.meFeedFluids() : new Fluid[]{FluidRegistry.WATER}, fluids, src);
+        }
+    }
+
+    private boolean materialWanted(int m) {
+        try {
+            return !(plant instanceof TileEntityFactorySC) || ((TileEntityFactorySC) plant).meMaterialWanted(m);
+        } catch (NoSuchMethodError e) {
+            return true;
         }
     }
 

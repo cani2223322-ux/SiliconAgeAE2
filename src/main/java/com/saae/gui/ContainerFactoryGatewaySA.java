@@ -22,15 +22,17 @@ import net.minecraftforge.fluids.FluidRegistry;
  * per line «−» / «+» a bucket (2 + 2l, 3 + 2l) and with Shift ten (70 + 2l, 71 + 2l).
  * At the ordinary ore plant (ore mode, 2026-12-10): no player inventory; the chosen ores and the ores the plant takes now go to the
  * client in hidden slots, the screen shows them as a list and a drop-down; buttons: 1 the feeding, 2 + k add the candidate k,
- * 70 + i remove the chosen ore i.
+ * 70 + i remove the chosen ore i (2026-12-10: those two became clicks on the hidden slots). The Improved ore plant has both: its
+ * lines and the ore list (tabs on the screen), 61 switches its ores' line.
  */
 public class ContainerFactoryGatewaySA extends Container {
 
     public static final int W = 340, H = 240;
-    public static final int BTN_MODE = 0, BTN_FEED = 1, BTN_LINE = 2, BTN_LINE10 = 70, BTN_BYPRODUCTS = 60, LINES_UI = 28;
+    public static final int BTN_MODE = 0, BTN_FEED = 1, BTN_LINE = 2, BTN_LINE10 = 70, BTN_BYPRODUCTS = 60, BTN_ORE_LINE = 61, LINES_UI = 28;
     /** The ints: online, the plant's block id and meta, mode, feed, lines; then per line PER of them. */
-    static final int HEAD = 7, PER = 7;
-    static final int L_FLUID = 0, L_PLANT = 1, L_ORDER = 2, L_ME = 3, L_KEEP = 4, L_ITEM = 5, L_META = 6;
+    static final int HEAD = 7, PER = 8;
+    /** L_LACK: the machine kind the line lacks + 1 (0: none). */
+    static final int L_FLUID = 0, L_PLANT = 1, L_ORDER = 2, L_ME = 3, L_KEEP = 4, L_ITEM = 5, L_META = 6, L_LACK = 7;
 
     /** Ore mode: how many candidates travel, where the hidden slots are. Picking and removing are clicks on the hidden slots
      * (slot ids are a short, the button ids only a byte): a click on candidate k adds it, a click on chosen cell i removes it. */
@@ -102,7 +104,7 @@ public class ContainerFactoryGatewaySA extends Container {
         v[1] = pt == null ? 0 : Block.getIdFromBlock(pt.getBlockType());
         v[2] = pt == null ? 0 : pt.getBlockMetadata();
         v[3] = tile.mode;
-        v[4] = (!tile.feed ? 0 : tile.feedOre ? 2 : 1) | (tile.byproducts ? 4 : 0);
+        v[4] = (!tile.feed ? 0 : tile.feedOre ? 2 : 1) | (tile.byproducts ? 4 : 0) | (tile.oreMode() && tile.oreLineOn() ? 8 : 0);
         int n = Math.min(LINES_UI, tile.lines());
         v[5] = n;
         v[6] = tile.itemLines() ? 1 : 0;
@@ -116,6 +118,7 @@ public class ContainerFactoryGatewaySA extends Container {
             v[b + L_ITEM] = item == null ? 0 : net.minecraft.item.Item.getIdFromItem(item.getItem());
             v[b + L_META] = item == null ? 0 : item.getItemDamage();
             v[b + L_KEEP] = tile.keep(l);
+            v[b + L_LACK] = tile.lineLacks(l) + 1;
         }
         return v;
     }
@@ -208,17 +211,31 @@ public class ContainerFactoryGatewaySA extends Container {
         return (got[4] & 4) != 0;
     }
 
+    /** The Improved ore plant's ores' line is on. */
+    public boolean oreLineOn() {
+        return (got[4] & 8) != 0;
+    }
+
+    /** Client: two tabs - the ingot lines and the ore list (the Improved ore plant). */
+    public boolean tabs() {
+        return oreMode() && lines() > 0;
+    }
+
     public boolean feed() {
         return (got[4] & 3) != 0;
     }
 
     @Override
     public boolean enchantItem(EntityPlayer p, int id) {
-        if (oreMode()) {
+        if (oreMode() && tile.oreOnly()) {
             if (id != BTN_FEED) {
                 return false;
             }
             tile.toggleFeed();
+            return true;
+        }
+        if (id == BTN_ORE_LINE && oreMode()) {
+            tile.toggleOreLine();
             return true;
         }
         if (id == BTN_MODE) {
