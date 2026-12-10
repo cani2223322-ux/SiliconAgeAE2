@@ -269,6 +269,11 @@ public class ContainerFactoryGatewaySA extends Container {
             } else if (slot < ORES + CANDIDATES) {
                 tile.addOreExample(candView.getStackInSlot(slot - ORES));
             }
+            // Vanilla suppresses the normal slot update after acknowledging a predicted click.
+            // These slots have no client-side prediction, so publish the server result first.
+            if (player != null) {
+                detectAndSendChanges();
+            }
         }
         return null;
     }

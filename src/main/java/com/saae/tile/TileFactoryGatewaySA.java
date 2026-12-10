@@ -153,6 +153,9 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
 
     /** The plant has a line for any ore: the ore list (the ordinary plant - only it; the Improved one - a tab beside its ingot lines). */
     public static boolean supportsOreFilter(FactoryMeSC factory) {
+        if (factory instanceof com.sc.tileentity.TileEntityFactoryAdvSC) {
+            return true;
+        }
         if (!(factory instanceof TileEntityFactorySC)) {
             return false;
         }
@@ -248,7 +251,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     /** The ores of the ore dictionary («ore*») the plant's ore line can process - for the gateway's drop-down list, at most `max`. */
     public static List<ItemStack> oreCandidates(TileEntityFactorySC factory, int max) {
         List<ItemStack> out = new ArrayList<ItemStack>();
-        if (factory == null || !factory.formed()) {
+        if (factory == null || !factory.formed() && !(factory instanceof com.sc.tileentity.TileEntityFactoryAdvSC)) {
             return out;
         }
         for (String name : net.minecraftforge.oredict.OreDictionary.getOreNames()) {
@@ -283,6 +286,12 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     }
 
     private static boolean canProcess(TileEntityFactorySC factory, ItemStack sample) {
+        if (factory instanceof com.sc.tileentity.TileEntityFactoryAdvSC) {
+            // The player can prepare the list while the plant is idle or still being assembled.
+            com.sc.machine.MachineRecipe recipe = com.sc.machine.RecipeRegistry.findMatch(
+                    com.sc.machine.MachineType.CRUSHER, new ItemStack[]{sample}, null, null);
+            return recipe != null && recipe.outputs.length > 0;
+        }
         try {
             return factory.meCanProcessOre(sample);
         } catch (NoSuchMethodError e) {
@@ -445,7 +454,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             if (byproducts || oreList) {                      // the ores' line's products go to ME; the ingot lines' wanted ones stay
                 exportItems((TileEntityFactorySC) plant, items, src, true);
             }
-            if (oreList && feed && ((TileEntityFactorySC) plant).meWorking()) {
+            if (oreList && feed && oreLineOn() && ((TileEntityFactorySC) plant).meWorking()) {
                 feedOreList((TileEntityFactorySC) plant, items, src);
             }
         } else if (byproducts && fluids != null) {
@@ -531,11 +540,24 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
                 continue;
             }
             sample.stackSize = sample.getMaxStackSize();
-            if (factory.meAcceptsOre(sample)) {
+            boolean accepts = hasOreLineSwitch() ? allowedByFactory(factory, sample) : factory.meAcceptsOre(sample);
+            if (accepts) {
                 feedItem(items, src, sample, Math.min(ORE_BUFFER - factory.meInputStock(sample), factory.meInputRoom(sample)));
             }
         }
         nextOre = (nextOre + 1) % ORE_FILTER_SLOTS;
+    }
+
+    private static boolean allowedByFactory(TileEntityFactorySC factory, ItemStack sample) {
+        for (int i = TileEntityFactorySC.FIRST_FILTER; i < TileEntityFactorySC.FIRST_UPGRADE; i++) {
+            ItemStack excluded = factory.getStackInSlot(i);
+            if (excluded != null && excluded.getItem() == sample.getItem()
+                    && (excluded.getItemDamage() == sample.getItemDamage()
+                    || excluded.getItemDamage() == net.minecraftforge.oredict.OreDictionary.WILDCARD_VALUE)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** By-products taken in one go, mB. */
@@ -630,6 +652,13 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     }
 
     private boolean materialWanted(int m) {
+        // Raw ores for dedicated product lines must not spill into the general ore line.
+        if (hasOreLineSwitch() && m >= 0 && m <= 2) {
+            com.sc.tileentity.TileEntityFactoryAdvSC factory = (com.sc.tileentity.TileEntityFactoryAdvSC) plant;
+            int line = m == 0 ? factory.MAGNESIUM : m == 1 ? factory.ALUMINIUM : factory.TITANIUM;
+            int state = factory.info(line, factory.INFO_STATE) & 255;
+            return state != factory.L_OFF && state != factory.L_DONE && state != factory.L_NO_MACHINE;
+        }
         try {
             return !(plant instanceof TileEntityFactorySC) || ((TileEntityFactorySC) plant).meMaterialWanted(m);
         } catch (NoSuchMethodError e) {

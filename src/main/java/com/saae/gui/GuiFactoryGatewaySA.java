@@ -37,7 +37,12 @@ public class GuiFactoryGatewaySA extends GuiContainer {
     static final int BTN_ADD = 1000;  // client only: opens the drop-down
 
     private final ContainerFactoryGatewaySA c;
-    private GuiButton oreLine;
+    private GuiButton orePage, oreLine;
+    private boolean editingOres;
+
+    private boolean showOres() {
+        return c.oreMode() && (!c.hasOreLineSwitch() || editingOres);
+    }
     private int first;
     private boolean dropOpen;
     private int dropFirst;
@@ -69,23 +74,31 @@ public class GuiFactoryGatewaySA extends GuiContainer {
         oreLine = new GuiButton(ContainerFactoryGatewaySA.BTN_ORE_LINE, guiLeft + 204, guiTop + 2, 128, 15, "");
         oreLine.visible = false;
         buttonList.add(oreLine);
+        orePage = new GuiButton(1001, guiLeft + 110, guiTop + 2, 91, 15, "");
+        orePage.visible = false;
+        buttonList.add(orePage);
     }
 
     @Override
     public void updateScreen() {
         super.updateScreen();
+        orePage.visible = c.hasOreLineSwitch();
+        orePage.displayString = LangSAAE.tr(editingOres ? "saae.gw.page.products" : "saae.gw.page.ores");
+        if (c.oreMode()) {
+            ((GuiButton) buttonList.get(3)).visible = showOres();
+        }
         oreLine.visible = c.hasOreLineSwitch();
         oreLine.displayString = LangSAAE.tr(c.oreLineOn() ? "saae.gw.ore.line.on" : "saae.gw.ore.line.off");
         ((GuiButton) buttonList.get(0)).displayString = LangSAAE.tr(c.mode() == TileFactoryGatewaySA.MODE_ME_ONLY
                 ? "saae.gw.mode.me" : "saae.gw.mode.normal");
-        ((GuiButton) buttonList.get(0)).visible = !c.oreMode();
+        ((GuiButton) buttonList.get(0)).visible = !showOres();
         GuiButton feed = (GuiButton) buttonList.get(1);
-        feed.displayString = LangSAAE.tr(!c.feed() ? "saae.gw.feed.off" : c.oreMode() || c.itemLines() ? "saae.gw.feed.materials"
+        feed.displayString = LangSAAE.tr(!c.feed() ? "saae.gw.feed.off" : showOres() || c.itemLines() ? "saae.gw.feed.materials"
                 : c.feedMode() == 2 ? "saae.gw.feed.ore" : "saae.gw.feed.on");
         GuiButton byproducts = (GuiButton) buttonList.get(2);
-        byproducts.visible = !c.oreMode();
+        byproducts.visible = !showOres();
         byproducts.displayString = LangSAAE.tr(c.byproducts() ? "saae.gw.byp.on" : "saae.gw.byp.off");
-        if (c.oreMode()) {
+        if (showOres()) {
             ((GuiButton) buttonList.get(3)).displayString = LangSAAE.tr("saae.gw.ore.add") + (dropOpen ? " \u25B2" : " \u25BC");
             search.updateCursorCounter();
         }
@@ -93,6 +106,13 @@ public class GuiFactoryGatewaySA extends GuiContainer {
 
     @Override
     protected void actionPerformed(GuiButton b) {
+        if (b == orePage) {
+            editingOres = !editingOres;
+            first = 0;
+            dropOpen = false;
+            search.setFocused(false);
+            return;
+        }
         if (b.id == BTN_ADD) {
             dropOpen = !dropOpen;
             dropFirst = 0;
@@ -285,7 +305,7 @@ public class GuiFactoryGatewaySA extends GuiContainer {
         GL11.glColor4f(1F, 1F, 1F, 1F);
         GuiStyleSA.panel(guiLeft, guiTop, xSize, ySize);
         GuiStyleSA.field(guiLeft + ST_X, guiTop + ST_Y, ST_W, ST_H);
-        if (c.oreMode()) {
+        if (showOres()) {
             drawOres(mx, my);
             GL11.glColor4f(1F, 1F, 1F, 1F);
             return;
@@ -342,7 +362,7 @@ public class GuiFactoryGatewaySA extends GuiContainer {
                 0xFFFFFF);
         fontRendererObj.drawString(plant == null ? "§c" + LangSAAE.tr("saae.gw.noplant") : "§b" + LangSAAE.tr("saae.gw.plant", plant), ST_X + 4,
                 ST_Y + 13, 0xFFFFFF);
-        if (c.oreMode()) {
+        if (showOres()) {
             List<String> tip = oreForeground(mx, my);
             GuiButton feed = (GuiButton) buttonList.get(1);
             if (tip == null && !dropOpen && mx >= feed.xPosition && mx < feed.xPosition + feed.width && my >= feed.yPosition
@@ -412,7 +432,7 @@ public class GuiFactoryGatewaySA extends GuiContainer {
     public void drawScreen(int mx, int my, float pt) {
         pendingTip = null;
         super.drawScreen(mx, my, pt);
-        if (c.oreMode() && dropOpen) {
+        if (showOres() && dropOpen) {
             pendingTip = drawDrop(mx, my);
         }
         if (pendingTip != null) {
@@ -433,7 +453,7 @@ public class GuiFactoryGatewaySA extends GuiContainer {
 
     @Override
     protected void mouseClicked(int mx, int my, int b) {
-        if (c.oreMode()) {
+        if (showOres()) {
             oreClicked(mx, my, b);
             return;
         }
@@ -495,7 +515,7 @@ public class GuiFactoryGatewaySA extends GuiContainer {
 
     @Override
     protected void keyTyped(char ch, int key) {
-        if (c.oreMode() && dropOpen) {
+        if (showOres() && dropOpen) {
             if (key == Keyboard.KEY_ESCAPE) {
                 dropOpen = false;                              // Esc closes the drop-down first, then the window
                 search.setFocused(false);
@@ -516,11 +536,11 @@ public class GuiFactoryGatewaySA extends GuiContainer {
         int w = Mouse.getEventDWheel();
         if (w != 0) {
             int step = w > 0 ? -1 : 1;
-            if (c.oreMode() && dropOpen) {
+            if (showOres() && dropOpen) {
                 dropFirst += step;                             // clamped when drawn
             } else {
                 first += step;
-                if (!c.oreMode()) {
+                if (!showOres()) {
                     clampFirst();
                 }
             }

@@ -110,20 +110,13 @@ public final class SelfTestSAAE {
         com.sc.tileentity.FactoryMeSC[] factories = {orePlant, metals, electronics, advancedElectronics,
                 new com.sc.tileentity.TileEntityFactoryChemSC(), new com.sc.tileentity.TileEntityFactoryChemAdvSC()};
         net.minecraft.entity.player.InventoryPlayer inv = new net.minecraft.entity.player.InventoryPlayer(null);
-        boolean improvedOreApi;
-        try {
-            com.sc.tileentity.TileEntityFactorySC.class.getMethod("meOreLine");
-            improvedOreApi = true;
-        } catch (NoSuchMethodException legacy) {
-            improvedOreApi = false;
-        }
         java.lang.reflect.Field target = com.saae.tile.TileFactoryGatewaySA.class.getDeclaredField("plant");
         target.setAccessible(true);
         int rightWindows = 0;
         for (com.sc.tileentity.FactoryMeSC factory : factories) {
             boolean oreWindow = com.saae.tile.TileFactoryGatewaySA.supportsOreFilter(factory);
             com.saae.gui.ContainerFactoryGatewaySA container = new com.saae.gui.ContainerFactoryGatewaySA(inv, oreGateway, oreWindow);
-            boolean expectOres = factory == orePlant || (factory == metals && improvedOreApi);
+            boolean expectOres = factory == orePlant || factory == metals;
             if (factory == orePlant || factory == metals) {
                 target.set(oreGateway, factory);
                 container.detectAndSendChanges();

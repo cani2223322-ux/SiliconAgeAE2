@@ -3,6 +3,11 @@
 Изменения, которые ещё не вышли в релизе, копятся в разделе «Не выпущено»; при следующем релизе он станет его описанием.
 Changes not yet released collect under "Unreleased"; at the next release it becomes its notes.
 
+## 0.1.6-alpha — 2026-12-10
+
+- В МЭ-шлюзе улучшенного завода откройте «Список руд», затем «Добавить руду». Можно выбрать до 27 руд для подвоза, найти их по названию или моду и удалить крестиком. Изменения видны сразу и сохраняются в мире.
+- The improved plant gateway now has a searchable ore list. Choose up to 27 ores for delivery. Changes appear immediately and persist with the gateway.
+
 ## 0.1.5-alpha — 2026-12-10
 
 - В МЭ-шлюзе улучшенного завода кнопка справа в заголовке переключает рудную линию. Работает на ядре 0.2.7.1n, в том числе без канала МЭ.
