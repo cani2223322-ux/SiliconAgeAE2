@@ -33,7 +33,7 @@ public class GuiFactoryGatewaySA extends GuiContainer {
 
     /** Ore mode (2026-12-10): the chosen ores' list, the «add an ore» drop-down with a search over the ores the plant takes now. */
     static final int ORE_HEAD_Y = 76, ORE_LIST_Y = 92, ORE_ROWS = 7, DEL_X = LIST_W - 14, DEL_W = 11;
-    static final int DD_X = 172, DD_W = 160, DD_Y = 70, DD_SEARCH_Y = DD_Y + 22, DD_LIST_Y = DD_SEARCH_Y + 16, DD_ROWS = 7;
+    static final int DD_X = 172, DD_W = 160, BOX_X = 118, BOX_W = DD_X + DD_W - BOX_X, DD_Y = 70, DD_SEARCH_Y = DD_Y + 22, DD_LIST_Y = DD_SEARCH_Y + 16, DD_ROWS = 7;
     static final int BTN_ADD = 1000;  // client only: opens the drop-down
 
     private final ContainerFactoryGatewaySA c;
@@ -60,7 +60,7 @@ public class GuiFactoryGatewaySA extends GuiContainer {
         if (c.oreMode()) {
             buttonList.add(new GuiButton(BTN_ADD, guiLeft + DD_X, guiTop + DD_Y - 1, DD_W, 20, ""));
             String q = search == null ? "" : search.getText();
-            search = new GuiTextField(fontRendererObj, guiLeft + DD_X + 2, guiTop + DD_SEARCH_Y, DD_W - 4, 12);
+            search = new GuiTextField(fontRendererObj, guiLeft + BOX_X + 2, guiTop + DD_SEARCH_Y, BOX_W - 4, 12);
             search.setMaxStringLength(40);
             search.setText(q);
             search.setFocused(dropOpen);
@@ -136,17 +136,39 @@ public class GuiFactoryGatewaySA extends GuiContainer {
         List<Integer> out = new ArrayList<Integer>();
         for (int k = 0; k < ContainerFactoryGatewaySA.CANDIDATES; k++) {
             ItemStack s = c.candidate(k);
-            if (s != null && !isChosen(s) && (q.isEmpty() || s.getDisplayName().toLowerCase().contains(q))) {
+            if (s != null && !isChosen(s) && (q.isEmpty() || s.getDisplayName().toLowerCase().contains(q) || modName(s).toLowerCase().contains(q))) {
                 out.add(k);
             }
         }
         java.util.Collections.sort(out, new java.util.Comparator<Integer>() {
             @Override
             public int compare(Integer a, Integer b) {
-                return c.candidate(a).getDisplayName().compareToIgnoreCase(c.candidate(b).getDisplayName());
+                int byName = c.candidate(a).getDisplayName().compareToIgnoreCase(c.candidate(b).getDisplayName());
+                return byName != 0 ? byName : modName(c.candidate(a)).compareToIgnoreCase(modName(c.candidate(b)));
             }
         });
         return out;
+    }
+
+    /** The mod an item comes of (several mods add «Copper Ore»). */
+    static String modName(ItemStack s) {
+        cpw.mods.fml.common.registry.GameRegistry.UniqueIdentifier id = s == null ? null
+                : cpw.mods.fml.common.registry.GameRegistry.findUniqueIdentifierFor(s.getItem());
+        if (id == null || "minecraft".equals(id.modId)) {
+            return "Minecraft";
+        }
+        cpw.mods.fml.common.ModContainer mod = cpw.mods.fml.common.Loader.instance().getIndexedModList().get(id.modId);
+        return mod == null ? id.modId : mod.getName();
+    }
+
+    /** The name, and the mod in grey at the right (shortened first when both don't fit). */
+    private void nameAndMod(String name, String mod, int x, int right, int y, int color) {
+        int room = right - x, modW = Math.min(fontRendererObj.getStringWidth(mod), Math.max(40, room * 2 / 5));
+        String m = fontRendererObj.trimStringToWidth(mod, modW);
+        int mw = fontRendererObj.getStringWidth(m);
+        String n = fontRendererObj.trimStringToWidth(name, room - mw - 6);
+        fontRendererObj.drawString(n, x, y, color);
+        fontRendererObj.drawString(m, right - mw, y, 0x707A88);
     }
 
     private void item(ItemStack s, int x, int y) {
@@ -158,7 +180,7 @@ public class GuiFactoryGatewaySA extends GuiContainer {
 
     /** Window coordinates inside the drop-down box. */
     private boolean inDrop(int ax, int ay) {
-        return dropOpen && ax >= DD_X - 2 && ax < DD_X + DD_W + 2 && ay >= DD_SEARCH_Y - 3 && ay < DD_LIST_Y + DD_ROWS * ROW_H + 2;
+        return dropOpen && ax >= BOX_X - 2 && ax < BOX_X + BOX_W + 2 && ay >= DD_SEARCH_Y - 3 && ay < DD_LIST_Y + DD_ROWS * ROW_H + 2;
     }
 
     private void drawOres(int mx, int my) {
@@ -187,17 +209,20 @@ public class GuiFactoryGatewaySA extends GuiContainer {
             ItemStack s = c.chosenOre(list.get(first + r));
             int y = ORE_LIST_Y + r * ROW_H;
             boolean ok = taken(s);
-            String name = s.getDisplayName();
-            int nameW = DEL_X - C_NAME - 4 - (ok ? 0 : fontRendererObj.getStringWidth(LangSAAE.tr("saae.gw.ore.notnow")) + 6);
-            fontRendererObj.drawString(fontRendererObj.trimStringToWidth(name, nameW), LIST_X + C_NAME, y + 5, ok ? 0xE0E0E0 : 0x909090);
+            String name = s.getDisplayName(), mod = modName(s);
+            int right = LIST_X + DEL_X - 6;
             if (!ok) {
                 String n = LangSAAE.tr("saae.gw.ore.notnow");
-                fontRendererObj.drawString(n, LIST_X + DEL_X - 6 - fontRendererObj.getStringWidth(n), y + 5, 0xFF8080);
+                right -= fontRendererObj.getStringWidth(n);
+                fontRendererObj.drawString(n, right, y + 5, 0xFF8080);
+                right -= 8;
             }
+            nameAndMod(name, mod, LIST_X + C_NAME, right, y + 5, ok ? 0xE0E0E0 : 0x909090);
             button(LIST_X + DEL_X, y + 3, "x", overDrop ? -1 : mx, my);
             if (!overDrop && ax >= LIST_X && ax < LIST_X + LIST_W && ay >= y && ay < y + ROW_H) {
                 tip = new ArrayList<String>();
                 tip.add("§b" + name);
+                tip.add("§9" + mod);
                 if (!ok) {
                     tip.add("§c" + LangSAAE.tr("saae.gw.ore.notnow.tip"));
                 }
@@ -214,34 +239,35 @@ public class GuiFactoryGatewaySA extends GuiContainer {
 
     /** The open drop-down, over everything (screen coordinates). @return its tooltip. */
     private List<String> drawDrop(int mx, int my) {
-        int x = guiLeft + DD_X, top = guiTop + DD_SEARCH_Y - 3, bottom = guiTop + DD_LIST_Y + DD_ROWS * ROW_H + 2;
+        int x = guiLeft + BOX_X, top = guiTop + DD_SEARCH_Y - 3, bottom = guiTop + DD_LIST_Y + DD_ROWS * ROW_H + 2;
         GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);      // the list under it never shows through
-        Gui.drawRect(x - 3, top - 1, x + DD_W + 3, bottom + 1, 0xFF000000);
-        GuiStyleSA.field(x - 2, top, DD_W + 4, bottom - top);
+        Gui.drawRect(x - 3, top - 1, x + BOX_W + 3, bottom + 1, 0xFF000000);
+        GuiStyleSA.field(x - 2, top, BOX_W + 4, bottom - top);
         search.drawTextBox();
         if (search.getText().isEmpty() && !search.isFocused()) {
             fontRendererObj.drawString(LangSAAE.tr("saae.gw.ore.search"), search.xPosition + 4, search.yPosition + 2, 0x707070);
         }
         List<Integer> rows = dropRows();
         dropFirst = Math.max(0, Math.min(dropFirst, rows.size() - DD_ROWS));
-        GuiStyleSA.scrollbar(x + DD_W - 4, guiTop + DD_LIST_Y, DD_ROWS * ROW_H, DD_ROWS, rows.size(), dropFirst);
+        GuiStyleSA.scrollbar(x + BOX_W - 4, guiTop + DD_LIST_Y, DD_ROWS * ROW_H, DD_ROWS, rows.size(), dropFirst);
         List<String> tip = null;
         for (int r = 0; r < DD_ROWS && dropFirst + r < rows.size(); r++) {
             ItemStack s = c.candidate(rows.get(dropFirst + r));
             int y = guiTop + DD_LIST_Y + r * ROW_H;
-            boolean over = mx >= x && mx < x + DD_W - 5 && my >= y && my < y + ROW_H;
+            boolean over = mx >= x && mx < x + BOX_W - 5 && my >= y && my < y + ROW_H;
             if (over) {
-                Gui.drawRect(x, y, x + DD_W - 5, y + ROW_H, GuiStyleSA.PICKED);
+                Gui.drawRect(x, y, x + BOX_W - 5, y + ROW_H, GuiStyleSA.PICKED);
                 tip = new ArrayList<String>();
                 tip.add("§b" + s.getDisplayName());
+                tip.add("§9" + modName(s));
                 tip.add("§8" + LangSAAE.tr("saae.gw.ore.pick.tip"));
             }
             item(s, x + 2, y + 1);
-            fontRendererObj.drawString(fontRendererObj.trimStringToWidth(s.getDisplayName(), DD_W - 30), x + 22, y + 5, 0xE0E0E0);
+            nameAndMod(s.getDisplayName(), modName(s), x + 22, x + BOX_W - 8, y + 5, 0xE0E0E0);
         }
         if (rows.isEmpty()) {
             boolean none = c.candidate(0) == null;
-            fontRendererObj.drawSplitString(LangSAAE.tr(none ? "saae.gw.ore.none" : "saae.gw.ore.nomatch"), x + 4, guiTop + DD_LIST_Y + 4, DD_W - 10,
+            fontRendererObj.drawSplitString(LangSAAE.tr(none ? "saae.gw.ore.none" : "saae.gw.ore.nomatch"), x + 4, guiTop + DD_LIST_Y + 4, BOX_W - 10,
                     0x909090);
         }
         GL11.glColor4f(1F, 1F, 1F, 1F);
@@ -431,8 +457,8 @@ public class GuiFactoryGatewaySA extends GuiContainer {
             List<Integer> rows = dropRows();
             for (int r = 0; r < DD_ROWS && dropFirst + r < rows.size() && b == 0; r++) {
                 int y = DD_LIST_Y + r * ROW_H;
-                if (ax >= DD_X && ax < DD_X + DD_W - 5 && ay >= y && ay < y + ROW_H) {
-                    mc.playerController.sendEnchantPacket(c.windowId, ContainerFactoryGatewaySA.BTN_ORE_ADD + rows.get(dropFirst + r));
+                if (ax >= BOX_X && ax < BOX_X + BOX_W - 5 && ay >= y && ay < y + ROW_H) {
+                    click(ContainerFactoryGatewaySA.candidateSlot(rows.get(dropFirst + r)));
                 }
             }
             return;
@@ -451,9 +477,14 @@ public class GuiFactoryGatewaySA extends GuiContainer {
             boolean row = ax >= LIST_X && ax < LIST_X + LIST_W && ay >= y && ay < y + ROW_H;
             boolean del = ax >= LIST_X + DEL_X && ax < LIST_X + DEL_X + DEL_W && ay >= y + 3 && ay < y + 14;
             if (b == 0 && del || b == 1 && row) {
-                mc.playerController.sendEnchantPacket(c.windowId, ContainerFactoryGatewaySA.BTN_ORE_DEL + list.get(first + r));
+                click(ContainerFactoryGatewaySA.chosenSlot(list.get(first + r)));
             }
         }
+    }
+
+    /** A click on a hidden slot: the server adds or removes the ore. */
+    private void click(int slot) {
+        mc.playerController.windowClick(c.windowId, slot, 0, 0, mc.thePlayer);
     }
 
     @Override

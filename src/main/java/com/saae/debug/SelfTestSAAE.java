@@ -126,7 +126,8 @@ public final class SelfTestSAAE {
         boolean stick = pick.addOreExample(new ItemStack(Items.stick));
         boolean gold = pick.addOreExample(new ItemStack(net.minecraft.init.Blocks.gold_ore));
         com.saae.gui.ContainerFactoryGatewaySA pickWindow = new com.saae.gui.ContainerFactoryGatewaySA(inv, pick, true);
-        boolean removed = pickWindow.enchantItem(null, com.saae.gui.ContainerFactoryGatewaySA.BTN_ORE_DEL);
+        pickWindow.slotClick(com.saae.gui.ContainerFactoryGatewaySA.chosenSlot(0), 0, 0, null);
+        boolean removed = pick.oreExample(0) == null;
         boolean refused = !pickWindow.enchantItem(null, com.saae.gui.ContainerFactoryGatewaySA.BTN_MODE);
         boolean unformed = com.saae.tile.TileFactoryGatewaySA.oreCandidates(new com.sc.tileentity.TileEntityFactorySC(), 64).isEmpty()
                 && com.saae.tile.TileFactoryGatewaySA.oreCandidates(null, 64).isEmpty();

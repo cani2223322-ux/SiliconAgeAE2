@@ -32,8 +32,9 @@ public class ContainerFactoryGatewaySA extends Container {
     static final int HEAD = 7, PER = 7;
     static final int L_FLUID = 0, L_PLANT = 1, L_ORDER = 2, L_ME = 3, L_KEEP = 4, L_ITEM = 5, L_META = 6;
 
-    /** Ore mode: how many candidates travel, where the hidden slots are; the buttons (the ids are a byte). */
-    public static final int CANDIDATES = 64, HIDDEN_XY = -10000, BTN_ORE_ADD = 2, BTN_ORE_DEL = 70;
+    /** Ore mode: how many candidates travel, where the hidden slots are. Picking and removing are clicks on the hidden slots
+     * (slot ids are a short, the button ids only a byte): a click on candidate k adds it, a click on chosen cell i removes it. */
+    public static final int CANDIDATES = 256, HIDDEN_XY = -10000;
     public static final int ORES = TileFactoryGatewaySA.ORE_FILTER_SLOTS;
     private final InventoryBasic oreView, candView;
     private int candTimer;
@@ -214,15 +215,10 @@ public class ContainerFactoryGatewaySA extends Container {
     @Override
     public boolean enchantItem(EntityPlayer p, int id) {
         if (oreMode()) {
-            if (id == BTN_FEED) {
-                tile.toggleFeed();
-            } else if (id >= BTN_ORE_ADD && id < BTN_ORE_ADD + CANDIDATES) {
-                tile.addOreExample(candView.getStackInSlot(id - BTN_ORE_ADD));
-            } else if (id >= BTN_ORE_DEL && id < BTN_ORE_DEL + ORES) {
-                tile.setOreExample(id - BTN_ORE_DEL, null);
-            } else {
+            if (id != BTN_FEED) {
                 return false;
             }
+            tile.toggleFeed();
             return true;
         }
         if (id == BTN_MODE) {
@@ -243,7 +239,26 @@ public class ContainerFactoryGatewaySA extends Container {
 
     @Override
     public ItemStack slotClick(int slot, int button, int mode, EntityPlayer player) {
-        return slot >= 0 ? null : super.slotClick(slot, button, mode, player);   // no real slots: the screen draws the lists itself
+        if (slot < 0) {
+            return super.slotClick(slot, button, mode, player);
+        }
+        if (oreMode() && mode == 0 && (player == null || !player.worldObj.isRemote)) {   // no real slots: the screen draws the lists
+            if (slot < ORES) {
+                tile.setOreExample(slot, null);
+            } else if (slot < ORES + CANDIDATES) {
+                tile.addOreExample(candView.getStackInSlot(slot - ORES));
+            }
+        }
+        return null;
+    }
+
+    /** Slot ids for the screen's clicks. */
+    public static int chosenSlot(int cell) {
+        return cell;
+    }
+
+    public static int candidateSlot(int k) {
+        return ORES + k;
     }
 
     @Override
