@@ -127,9 +127,13 @@ public final class SelfTestSAAE {
             if (factory == orePlant || factory == metals) {
                 target.set(oreGateway, factory);
                 container.detectAndSendChanges();
+                if (factory == metals) {
+                    // Populate the controller display values just as its server tick does.
+                    metals.toggleLine(com.sc.tileentity.TileEntityFactoryAdvSC.ORES);
+                }
                 boolean before = oreGateway.oreLineOn();
                 boolean switched = container.enchantItem(null, com.saae.gui.ContainerFactoryGatewaySA.BTN_ORE_LINE);
-                boolean canSwitch = factory == metals && improvedOreApi;
+                boolean canSwitch = factory == metals;
                 boolean correctSwitch = canSwitch ? oreGateway.oreLineOn() != before : oreGateway.oreLineOn() == before;
                 check(switched == canSwitch && correctSwitch && (factory != orePlant || before == !orePlant.off()),
                         "gateway synchronizes and respects the ore switch: " + (factory == orePlant ? "ordinary" : "improved"));

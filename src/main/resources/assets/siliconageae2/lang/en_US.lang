@@ -94,3 +94,6 @@ saae.gw.ore.empty=The list is empty - no ore is brought, products still go to ME
 saae.gw.ore.none=The plant takes no ore now: it isn't formed or has no crushing stage.
 saae.gw.ore.nomatch=Nothing found.
 saae.gw.ore.feed.tip=On - the gateway brings the chosen ores (16 each) and water from ME. Products always go to ME.
+
+saae.gw.ore.line.on=Ore line: on
+saae.gw.ore.line.off=Ore line: off

@@ -104,7 +104,7 @@ public class ContainerFactoryGatewaySA extends Container {
         v[1] = pt == null ? 0 : Block.getIdFromBlock(pt.getBlockType());
         v[2] = pt == null ? 0 : pt.getBlockMetadata();
         v[3] = tile.mode;
-        v[4] = (!tile.feed ? 0 : tile.feedOre ? 2 : 1) | (tile.byproducts ? 4 : 0) | (tile.oreMode() && tile.oreLineOn() ? 8 : 0);
+        v[4] = (!tile.feed ? 0 : tile.feedOre ? 2 : 1) | (tile.byproducts ? 4 : 0) | (tile.hasOreLineSwitch() ? 16 | (tile.oreLineOn() ? 8 : 0) : 0);
         int n = Math.min(LINES_UI, tile.lines());
         v[5] = n;
         v[6] = tile.itemLines() ? 1 : 0;
@@ -212,6 +212,10 @@ public class ContainerFactoryGatewaySA extends Container {
     }
 
     /** The Improved ore plant's ores' line is on. */
+    public boolean hasOreLineSwitch() {
+        return (got[4] & 16) != 0;
+    }
+
     public boolean oreLineOn() {
         return (got[4] & 8) != 0;
     }
@@ -234,7 +238,7 @@ public class ContainerFactoryGatewaySA extends Container {
             tile.toggleFeed();
             return true;
         }
-        if (id == BTN_ORE_LINE && oreMode()) {
+        if (id == BTN_ORE_LINE && tile.hasOreLineSwitch()) {
             tile.toggleOreLine();
             return true;
         }

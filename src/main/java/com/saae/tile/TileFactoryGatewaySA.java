@@ -177,8 +177,16 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         return false;
     }
 
+    public boolean hasOreLineSwitch() {
+        return plant instanceof com.sc.tileentity.TileEntityFactoryAdvSC;
+    }
+
     /** The plant's ores' line switch (the Improved plant; the ordinary one has the plant's own switch). */
     public boolean oreLineOn() {
+        if (hasOreLineSwitch()) {
+            com.sc.tileentity.TileEntityFactoryAdvSC factory = (com.sc.tileentity.TileEntityFactoryAdvSC) plant;
+            return factory.info(factory.ORES, factory.INFO_ON) != 0;
+        }
         if (!oreMode()) {
             return false;
         }
@@ -188,8 +196,8 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     }
 
     public void toggleOreLine() {
-        if (oreMode() && lines() > 0) {
-            ((TileEntityFactorySC) plant).meSetOreLineOn(!oreLineOn());
+        if (hasOreLineSwitch()) {
+            ((com.sc.tileentity.TileEntityFactoryAdvSC) plant).toggleLine(com.sc.tileentity.TileEntityFactoryAdvSC.ORES);
         }
     }
 

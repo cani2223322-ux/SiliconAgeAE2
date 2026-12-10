@@ -3,7 +3,12 @@
 Изменения, которые ещё не вышли в релизе, копятся в разделе «Не выпущено»; при следующем релизе он станет его описанием.
 Changes not yet released collect under "Unreleased"; at the next release it becomes its notes.
 
-## Не выпущено / Unreleased — 0.1.4-alpha
+## 0.1.5-alpha — 2026-12-10
+
+- В МЭ-шлюзе улучшенного завода кнопка справа в заголовке переключает рудную линию. Работает на ядре 0.2.7.1n, в том числе без канала МЭ.
+- The improved plant gateway now has an ore line switch in its title bar. It works on core 0.2.7.1n, including when the ME network is offline.
+
+## 0.1.4-alpha — 2026-12-10
 
 - Окно шлюза завода переработки: рядом с каждой рудой серым показан мод (несколько модов добавляют, например, медную руду), поиск ищет и по моду. Выпадающий список шире, в нём до 256 руд. Подсказки без кавычек-ёлочек, которых нет в шрифте сборки.
 - Ore plant gateway window: each ore shows its mod in grey (several mods add copper ore, for example); the search also matches the mod. The drop-down is wider and lists up to 256 ores. Texts no longer use guillemets missing from the pack's font.

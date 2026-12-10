@@ -37,6 +37,7 @@ public class GuiFactoryGatewaySA extends GuiContainer {
     static final int BTN_ADD = 1000;  // client only: opens the drop-down
 
     private final ContainerFactoryGatewaySA c;
+    private GuiButton oreLine;
     private int first;
     private boolean dropOpen;
     private int dropFirst;
@@ -65,11 +66,16 @@ public class GuiFactoryGatewaySA extends GuiContainer {
             search.setText(q);
             search.setFocused(dropOpen);
         }
+        oreLine = new GuiButton(ContainerFactoryGatewaySA.BTN_ORE_LINE, guiLeft + 204, guiTop + 2, 128, 15, "");
+        oreLine.visible = false;
+        buttonList.add(oreLine);
     }
 
     @Override
     public void updateScreen() {
         super.updateScreen();
+        oreLine.visible = c.hasOreLineSwitch();
+        oreLine.displayString = LangSAAE.tr(c.oreLineOn() ? "saae.gw.ore.line.on" : "saae.gw.ore.line.off");
         ((GuiButton) buttonList.get(0)).displayString = LangSAAE.tr(c.mode() == TileFactoryGatewaySA.MODE_ME_ONLY
                 ? "saae.gw.mode.me" : "saae.gw.mode.normal");
         ((GuiButton) buttonList.get(0)).visible = !c.oreMode();
