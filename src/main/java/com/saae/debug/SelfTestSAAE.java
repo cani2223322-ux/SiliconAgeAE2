@@ -112,6 +112,7 @@ public final class SelfTestSAAE {
         net.minecraft.entity.player.InventoryPlayer inv = new net.minecraft.entity.player.InventoryPlayer(null);
         java.lang.reflect.Field target = com.saae.tile.TileFactoryGatewaySA.class.getDeclaredField("plant");
         target.setAccessible(true);
+        checkLineEquipment(metals, target);
         int rightWindows = 0;
         for (com.sc.tileentity.FactoryMeSC factory : factories) {
             boolean oreWindow = com.saae.tile.TileFactoryGatewaySA.supportsOreFilter(factory);
@@ -285,6 +286,41 @@ public final class SelfTestSAAE {
         check(!gasOnly, "recipes that give only fluids (HCl from chlorine and hydrogen) are not offered - AE2 tracks items");
     }
 
+    private static void checkLineEquipment(com.sc.tileentity.TileEntityFactoryAdvSC metals, java.lang.reflect.Field target) throws Exception {
+        com.saae.tile.TileFactoryGatewaySA gateway = new com.saae.tile.TileFactoryGatewaySA() {
+            @Override public boolean online() { return true; }
+        };
+        target.set(gateway, metals);
+        java.lang.reflect.Field field = com.sc.tileentity.TileEntityFactorySC.class.getDeclaredField("stageCount");
+        field.setAccessible(true);
+        int[] counts = (int[]) field.get(metals);
+        Arrays.fill(counts, 1);
+        int titanium = metals.TITANIUM - 1;
+        FluidPatternDetails recipe = com.saae.tile.TileFactoryGatewaySA.itemOption(metals.meLineItem(titanium));
+        final List<appeng.api.networking.crafting.ICraftingPatternDetails> offers = new ArrayList<appeng.api.networking.crafting.ICraftingPatternDetails>();
+        appeng.api.networking.crafting.ICraftingProviderHelper helper = new appeng.api.networking.crafting.ICraftingProviderHelper() {
+            public void addCraftingOption(appeng.api.networking.crafting.ICraftingMedium medium, appeng.api.networking.crafting.ICraftingPatternDetails option) {
+                offers.add(option);
+            }
+            public void setEmitable(appeng.api.storage.data.IAEItemStack stack) {}
+        };
+        gateway.changeKeep(titanium, 18);
+        metals.extra()[metals.TITANIUM * metals.LINE_INFOS + metals.INFO_STATE] = metals.L_NO_MAGNESIUM;
+        gateway.provideCrafting(helper);
+        check(gateway.lineState(titanium) == metals.L_NO_MAGNESIUM && offers.contains(recipe) && gateway.pushPattern(recipe, null),
+                "titanium waiting for magnesium stays craftable and accepts an order");
+        counts[metals.K_BLAST] = 0;
+        offers.clear();
+        gateway.provideCrafting(helper);
+        check(gateway.lineLacks(titanium) == metals.K_BLAST && !offers.contains(recipe) && offers.size() == 2
+                && !gateway.pushPattern(recipe, null) && gateway.order(titanium) == 1 && gateway.keep(titanium) == 18,
+                "missing blast furnace hides steel and titanium, refuses stale recipe, preserves order and target");
+        counts[metals.K_BLAST] = 1;
+        offers.clear();
+        gateway.provideCrafting(helper);
+        check(offers.size() == 4 && offers.contains(recipe) && gateway.pushPattern(recipe, null)
+                && gateway.order(titanium) == 2 && gateway.keep(titanium) == 18, "restoring the furnace returns the recipe and preserves stock target");
+    }
     private static void insertion() {
         InventoryBasic inv = new InventoryBasic("t", false, 3);
         ItemStack coal = new ItemStack(Items.coal, 100);

@@ -1,5 +1,6 @@
 package com.saae.tile;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -13,6 +14,7 @@ import com.saae.pattern.FluidPatternDetails;
 import com.sc.tileentity.FactoryLinkSC;
 import com.sc.tileentity.FactoryMeSC;
 import com.sc.tileentity.TileEntityFactorySC;
+import com.sc.tileentity.TileEntityFactoryAdvSC;
 
 import appeng.api.AEApi;
 import appeng.api.config.AccessRestriction;
@@ -83,6 +85,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     private int ownerId = -1;
     private FactoryMeSC plant;
     private boolean patternsChanged = true;
+    private long previousMissingMachines;
     private String plantKey = "";
 
     /** Pending result and requested stock: pieces for items, mB and buckets respectively for fluids. */
@@ -204,15 +207,54 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         }
     }
 
-    /** The machine kind the line lacks (-1: none, or an older Silicon Age). */
-    public int lineLacks(int line) {
+    // Released cores through pack v70 keep the same check private and use factory line numbers (ore = 0).
+    private static Method findMachineCheck() {
         try {
-            return plant instanceof TileEntityFactorySC ? ((TileEntityFactorySC) plant).meLineLacks(line) : -1;
-        } catch (NoSuchMethodError e) {
-            return -1;
+            return TileEntityFactoryAdvSC.class.getMethod("meLineLacks", int.class);
+        } catch (NoSuchMethodException oldCore) {
+            try {
+                Method check = TileEntityFactoryAdvSC.class.getDeclaredMethod("lacks", int.class);
+                check.setAccessible(true);
+                return check;
+            } catch (NoSuchMethodException unavailable) {
+                return null;
+            }
         }
     }
 
+    private static final Method MACHINE_CHECK = findMachineCheck();
+
+    /** First missing machine, including lines switched off until an ME order arrives. */
+    public int lineLacks(int line) {
+        if (!(plant instanceof TileEntityFactoryAdvSC) || line < 0 || line >= lines()) {
+            return -1;
+        }
+        if (MACHINE_CHECK != null) {
+            int index = "lacks".equals(MACHINE_CHECK.getName()) ? line + 1 : line;
+            try {
+                return ((Integer) MACHINE_CHECK.invoke(plant, index)).intValue();
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Cannot read factory line equipment", e);
+            }
+        }
+        int state = ((TileEntityFactoryAdvSC) plant).info(line + 1, TileEntityFactoryAdvSC.INFO_STATE);
+        return (state & 255) == TileEntityFactoryAdvSC.L_NO_MACHINE ? state >>> 8 : -1;
+    }
+
+    public int lineState(int line) {
+        return plant instanceof TileEntityFactoryAdvSC
+                ? ((TileEntityFactoryAdvSC) plant).info(line + 1, TileEntityFactoryAdvSC.INFO_STATE) & 255 : 0;
+    }
+
+    private long missingMachineMask() {
+        long mask = 0;
+        for (int l = 0; l < lines(); l++) {
+            if (lineLacks(l) >= 0) {
+                mask |= 1L << l;
+            }
+        }
+        return mask;
+    }
     public ItemStack oreExample(int slot) {
         return oreFilter[slot] == null ? null : oreFilter[slot].copy();
     }
@@ -351,6 +393,11 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             markDirty();
         }
         IGrid g = node.getGrid();
+        long missing = missingMachineMask();
+        if (missing != previousMissingMachines) {
+            previousMissingMachines = missing;
+            patternsChanged = true;
+        }
         if (patternsChanged && g != null) {
             patternsChanged = false;
             g.postEvent(new MENetworkCraftingPatternChange(this, node));
@@ -779,6 +826,9 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             return;
         }
         for (int l = 0; l < lines(); l++) {
+            if (lineLacks(l) >= 0) {
+                continue;
+            }
             ItemStack item = lineItem(l);
             FluidPatternDetails d = item == null ? lineOption(plant.meLineFluid(l)) : itemOption(item);
             if (d != null) {
@@ -801,7 +851,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         boolean item = data.isFactoryItem();
         int l = item && data.outputs.size() == 1 ? itemLineOf(data.outputs.get(0)) : lineOf(data.factoryFluid());
         int amount = item ? 1 : BUCKET;
-        if (l < 0 || order[l] > (item ? MAX_ITEM_ORDER : MAX_ORDER) - amount) {
+        if (l < 0 || lineLacks(l) >= 0 || order[l] > (item ? MAX_ITEM_ORDER : MAX_ORDER) - amount) {
             return false;
         }
         order[l] += amount;

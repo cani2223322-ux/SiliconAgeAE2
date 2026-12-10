@@ -30,9 +30,9 @@ public class ContainerFactoryGatewaySA extends Container {
     public static final int W = 340, H = 240;
     public static final int BTN_MODE = 0, BTN_FEED = 1, BTN_LINE = 2, BTN_LINE10 = 70, BTN_BYPRODUCTS = 60, BTN_ORE_LINE = 61, LINES_UI = 28;
     /** The ints: online, the plant's block id and meta, mode, feed, lines; then per line PER of them. */
-    static final int HEAD = 7, PER = 8;
+    static final int HEAD = 7, PER = 9;
     /** L_LACK: the machine kind the line lacks + 1 (0: none). */
-    static final int L_FLUID = 0, L_PLANT = 1, L_ORDER = 2, L_ME = 3, L_KEEP = 4, L_ITEM = 5, L_META = 6, L_LACK = 7;
+    static final int L_FLUID = 0, L_PLANT = 1, L_ORDER = 2, L_ME = 3, L_KEEP = 4, L_ITEM = 5, L_META = 6, L_LACK = 7, L_STATE = 8;
 
     /** Ore mode: how many candidates travel, where the hidden slots are. Picking and removing are clicks on the hidden slots
      * (slot ids are a short, the button ids only a byte): a click on candidate k adds it, a click on chosen cell i removes it. */
@@ -119,6 +119,7 @@ public class ContainerFactoryGatewaySA extends Container {
             v[b + L_META] = item == null ? 0 : item.getItemDamage();
             v[b + L_KEEP] = tile.keep(l);
             v[b + L_LACK] = tile.lineLacks(l) + 1;
+            v[b + L_STATE] = tile.lineState(l);
         }
         return v;
     }
