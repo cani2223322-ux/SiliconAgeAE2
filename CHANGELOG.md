@@ -3,6 +3,11 @@
 Изменения, которые ещё не вышли в релизе, копятся в разделе «Не выпущено»; при следующем релизе он станет его описанием.
 Changes not yet released collect under "Unreleased"; at the next release it becomes its notes.
 
+## Не выпущено / Unreleased — 0.1.8
+
+- МЭ-мультиконтроллер распределяет партии между улучшенными заводами. Карта памяти связывает шлюзы в одной сети. Для учёта партий требуется обновлённое ядро.
+- The factory multicontroller shares orders between linked advanced ore plants and reconciles their production receipts after reconnecting.
+
 ## 0.1.7-alpha
 
 - Шлюз показывает причину ожидания металлических линий. Рецепты линий без нужных машин автоматически скрываются в МЭ и возвращаются после установки оборудования.

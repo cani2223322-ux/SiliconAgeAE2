@@ -92,6 +92,8 @@ public class GuiFactoryGatewaySA extends GuiContainer {
         ((GuiButton) buttonList.get(0)).displayString = LangSAAE.tr(c.mode() == TileFactoryGatewaySA.MODE_ME_ONLY
                 ? "saae.gw.mode.me" : "saae.gw.mode.normal");
         ((GuiButton) buttonList.get(0)).visible = !showOres();
+        ((GuiButton) buttonList.get(0)).enabled = !c.grouped();
+        if (c.grouped()) ((GuiButton) buttonList.get(0)).displayString = LangSAAE.tr("saae.multi.managed");
         GuiButton feed = (GuiButton) buttonList.get(1);
         feed.displayString = LangSAAE.tr(!c.feed() ? "saae.gw.feed.off" : showOres() || c.itemLines() ? "saae.gw.feed.materials"
                 : c.feedMode() == 2 ? "saae.gw.feed.ore" : "saae.gw.feed.on");
@@ -415,6 +417,7 @@ public class GuiFactoryGatewaySA extends GuiContainer {
             fontRendererObj.drawString(amount(plantMb), hx + C_PLANT, y, missing >= 0 ? muted : 0xB0E8FF);
             fontRendererObj.drawString(order > 0 ? amount(order) : "-", hx + C_ORDER, y, missing >= 0 ? muted : order > 0 ? 0xFFD060 : 0x707070);
             fontRendererObj.drawString(amount(me), hx + C_ME, y, missing >= 0 ? muted : keep > 0 && me < keep * (c.itemLines() ? 1 : TileFactoryGatewaySA.BUCKET) ? 0xFF8080 : 0xB0FFB0);
+            if (c.grouped()) continue;
             button(hx + C_MINUS, y - 2, "-", mx, my);
             String k = keep == 0 ? LangSAAE.tr("saae.gw.keep.off") : String.valueOf(keep);
             fontRendererObj.drawString(k, hx + C_KEEP + (C_PLUS - C_KEEP - fontRendererObj.getStringWidth(k)) / 2, y, keep > 0 ? 0xFFFFFF : 0x707070);
@@ -482,6 +485,7 @@ public class GuiFactoryGatewaySA extends GuiContainer {
             return;
         }
         super.mouseClicked(mx, my, b);
+        if (c.grouped()) return;
         int ax = mx - guiLeft, ay = my - guiTop;
         for (int r = 0; r < ROWS && first + r < c.lines() && b == 0; r++) {
             int l = first + r, y = LIST_Y + r * ROW_H + 3;

@@ -36,6 +36,12 @@ An addon to [Silicon Age](https://github.com/cani2223322-ux/SiliconAge) for Mine
 
 **ME Factory Gateway.** Place it next to a plant and connect it to ME. On the ordinary ore processing plant, put ore samples into the gateway's filter slots to allow them; right-click to clear a slot. An empty list stops ore deliveries, while outputs still enter ME. The improved ore processing plant and both electronics plants offer ME orders for their fixed products. The chemical plants still take fluid orders. Extra Cells 2 is required for fluid storage and feeding fluids from ME.
 
+## МЭ-мультиконтроллер заводов
+
+Подключите мультиконтроллер и шлюзы улучшенных заводов к одной МЭ-сети. Возьмите карту памяти AE2, нажмите Shift + ПКМ по мультиконтроллеру и затем ПКМ по каждому шлюзу. Во вкладке «Заказы» задайте общий запас в строке изделия. Shift меняет его с шагом 10. Во вкладке «Заводы» выберите шлюз, чтобы увидеть доступные линии и причины остановки.
+
+После разрыва сети завод хранит номер партии и готовые слитки до восстановления связи. После объединения двух сетей откройте нужный основной контроллер, выберите целевые запасы и подтвердите объединение. Для работы групп требуется ядро SiliconAge с учётом партий.
+
 ## License
 
 © 2026 Aleksandr. See [LICENSE](LICENSE).

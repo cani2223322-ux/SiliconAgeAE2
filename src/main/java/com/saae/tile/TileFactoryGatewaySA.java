@@ -84,7 +84,28 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     private NBTTagCompound nodeTag;
     private int ownerId = -1;
     private FactoryMeSC plant;
-    private boolean patternsChanged = true;
+    private String gatewayId = "";
+    private boolean grouped;
+
+    String gatewayId() {
+        if (gatewayId.isEmpty()) { gatewayId = FactoryGroupsSA.id(); markDirty(); }
+        return gatewayId;
+    }
+    boolean hasLocalOrders() {
+        for (int n : order) if (n > 0) return true;
+        return false;
+    }
+    void grouped(boolean value) {
+        if (value != grouped) {
+            giveBack();
+            grouped = value;
+            patternsChanged = true;
+            markDirty();
+        }
+    }
+    public boolean grouped() { return grouped; }
+    boolean tokensAvailable() { return plant != null && !grouped; }
+    protected boolean patternsChanged = true;
     private long previousMissingMachines;
     private String plantKey = "";
 
@@ -162,11 +183,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         if (!(factory instanceof TileEntityFactorySC)) {
             return false;
         }
-        try {
-            return ((TileEntityFactorySC) factory).meOreLine();
-        } catch (NoSuchMethodError e) {
-            return factory.meLines() == 0;                    // an older Silicon Age: only the ordinary plant
-        }
+        return optionalFlag(ORE_LINE, factory, factory.meLines() == 0);
     }
 
     /** Only the ore list (the ordinary plant), no lines to order. */
@@ -198,7 +215,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         }
         TileEntityFactorySC factory = (TileEntityFactorySC) plant;
         // The ordinary plant uses its main switch, including on the v65 core.
-        return lines() == 0 ? !factory.off() : factory.meOreLineOn();
+        return lines() == 0 ? !factory.off() : optionalFlag(ORE_ON, factory, false);
     }
 
     public void toggleOreLine() {
@@ -208,6 +225,22 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     }
 
     // Released cores through pack v70 keep the same check private and use factory line numbers (ore = 0).
+    private static final Method ORE_LINE = optionalMethod("meOreLine");
+    private static final Method ORE_ON = optionalMethod("meOreLineOn");
+    private static final Method ORE_PROCESS = optionalMethod("meCanProcessOre", ItemStack.class);
+    private static final Method MATERIAL_WANTED = optionalMethod("meMaterialWanted", Integer.TYPE);
+
+    private static Method optionalMethod(String name, Class<?>... types) {
+        try { return TileEntityFactorySC.class.getMethod(name, types); }
+        catch (NoSuchMethodException absent) { return null; }
+    }
+
+    private static boolean optionalFlag(Method method, Object target, boolean fallback, Object... args) {
+        if (method == null) return fallback;
+        try { return Boolean.TRUE.equals(method.invoke(target, args)); }
+        catch (ReflectiveOperationException e) { throw new IllegalStateException(method.getName(), e); }
+    }
+
     private static Method findMachineCheck() {
         try {
             return TileEntityFactoryAdvSC.class.getMethod("meLineLacks", int.class);
@@ -334,11 +367,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
                     com.sc.machine.MachineType.CRUSHER, new ItemStack[]{sample}, null, null);
             return recipe != null && recipe.outputs.length > 0;
         }
-        try {
-            return factory.meCanProcessOre(sample);
-        } catch (NoSuchMethodError e) {
-            return factory.meAcceptsOre(sample);
-        }
+        return ORE_PROCESS == null ? factory.meAcceptsOre(sample) : optionalFlag(ORE_PROCESS, factory, false, sample);
     }
 
     public ItemStack lineItem(int line) {
@@ -374,6 +403,10 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         if (worldObj.getTotalWorldTime() % EVERY != 0) {
             return;
         }
+        networkTick();
+    }
+
+    protected void networkTick() {
         FactoryMeSC p = findPlant();
         String key = p == null ? "" : p.getClass().getName() + "@" + ((TileEntity) p).xCoord + "," + ((TileEntity) p).yCoord + ","
                 + ((TileEntity) p).zCoord;
@@ -411,6 +444,16 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             return;
         }
         IStorageGrid sg = (IStorageGrid) g.getCache(IStorageGrid.class);
+        if (grouped) {
+            // Local ore selection remains independent. Assigned metal lots get their supplies from the group.
+            if (plant instanceof TileEntityFactoryAdvSC && (byproducts || hasOreList())) {
+                exportItems((TileEntityFactorySC) plant, sg.getItemInventory(), new MachineSource(this), true);
+            }
+            if (plant instanceof TileEntityFactoryAdvSC && feed && hasOreList() && oreLineOn()) {
+                feedOreList((TileEntityFactorySC) plant, sg.getItemInventory(), new MachineSource(this));
+            }
+            return;
+        }
         work(sg);
     }
 
@@ -544,7 +587,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         return order[line] > 0 || keep[line] > meHas[line];
     }
 
-    private static int putItems(IMEMonitor<IAEItemStack> items, ItemStack sample, int amount, MachineSource src) {
+    static int putItems(IMEMonitor<IAEItemStack> items, ItemStack sample, int amount, MachineSource src) {
         if (amount <= 0) {
             return 0;
         }
@@ -559,7 +602,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
                 continue;
             }
             int line = itemLineOf(product);
-            if (protectLines && line >= 0 && (order[line] > 0 || keep[line] > 0 || plant.meLineOn(line))) {
+            if (protectLines && line >= 0 && (grouped || order[line] > 0 || keep[line] > 0 || plant.meLineOn(line))) {
                 continue;
             }
             int sent = putItems(items, product, product.stackSize, src);
@@ -706,11 +749,29 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             int state = factory.info(line, factory.INFO_STATE) & 255;
             return state != factory.L_OFF && state != factory.L_DONE && state != factory.L_NO_MACHINE;
         }
-        try {
-            return !(plant instanceof TileEntityFactorySC) || ((TileEntityFactorySC) plant).meMaterialWanted(m);
-        } catch (NoSuchMethodError e) {
-            return true;
+        return !(plant instanceof TileEntityFactorySC) || optionalFlag(MATERIAL_WANTED, plant, true, m);
+    }
+
+    void feedLot(int line, int remaining, IStorageGrid storage) {
+        if (!feed || remaining <= 0 || !(plant instanceof TileEntityFactoryAdvSC)) return;
+        MachineSource src = new MachineSource(this);
+        int[][] material = {{0}, {1}, {3,4}, {2,4,5,6}};
+        for (int m : material[line]) {
+            for (ItemStack sample : variants(m)) {
+                if (sample == null) continue;
+                int need = Math.min(remaining - plant.meMaterialStock(m), plant.meInputRoom(sample));
+                feedItem(storage.getItemInventory(), src, sample, need);
+            }
         }
+        if (line == 3 && storage.getFluidInventory() != null) {
+            feedFluids((TileEntityFactorySC)plant, new Fluid[]{FluidRegistry.WATER}, storage.getFluidInventory(), src);
+        }
+    }
+    public static boolean canConfigure(TileFactoryGatewaySA tile, EntityPlayer player) {
+        IGridNode n = tile.getGridNode(ForgeDirection.UNKNOWN);
+        if (n == null || n.getGrid() == null) return false;
+        appeng.api.networking.security.ISecurityGrid security = n.getGrid().getCache(appeng.api.networking.security.ISecurityGrid.class);
+        return !security.isAvailable() || security.hasPermission(player, appeng.api.config.SecurityPermissions.BUILD);
     }
 
     private void feedItem(IMEMonitor<IAEItemStack> items, MachineSource src, ItemStack sample, int need) {
@@ -822,7 +883,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
 
     @Override
     public void provideCrafting(ICraftingProviderHelper helper) {
-        if (!online() || plant == null) {
+        if (!online() || plant == null || grouped) {
             return;
         }
         for (int l = 0; l < lines(); l++) {
@@ -844,7 +905,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
 
     @Override
     public boolean pushPattern(ICraftingPatternDetails pattern, InventoryCrafting table) {
-        if (!(pattern instanceof FluidPatternDetails) || plant == null || !online()) {
+        if (!(pattern instanceof FluidPatternDetails) || plant == null || grouped || !online()) {
             return false;
         }
         FluidPatternData data = ((FluidPatternDetails) pattern).data;
@@ -942,12 +1003,12 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
 
         @Override
         public IAEItemStack extractItems(IAEItemStack request, Actionable mode, BaseActionSource src) {
-            return request != null && online() && plant != null && ItemFluidDropSA.isToken(request.getItemStack()) ? request.copy() : null;
+            return request != null && online() && tokensAvailable() && ItemFluidDropSA.isToken(request.getItemStack()) ? request.copy() : null;
         }
 
         @Override
         public IItemList<IAEItemStack> getAvailableItems(IItemList<IAEItemStack> out) {
-            if (online() && plant != null) {
+            if (online() && tokensAvailable()) {
                 out.add(tokens());
             }
             return out;
@@ -1106,6 +1167,8 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     public void readFromNBT(NBTTagCompound nbt) {
         super.readFromNBT(nbt);
         NBTTagCompound t = nbt.getCompoundTag("saaeGateway");
+        gatewayId = t.getString("PersistentId");
+        grouped = t.getBoolean("Grouped");
         mode = t.getInteger("Mode");
         feed = !t.getBoolean("NoFeed");
         feedOre = t.getBoolean("FeedOre");
@@ -1139,6 +1202,8 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     public void writeToNBT(NBTTagCompound nbt) {
         super.writeToNBT(nbt);
         NBTTagCompound t = new NBTTagCompound();
+        t.setString("PersistentId", gatewayId);
+        t.setBoolean("Grouped", grouped);
         t.setInteger("Mode", mode);
         t.setBoolean("NoFeed", !feed);
         t.setBoolean("FeedOre", feedOre);

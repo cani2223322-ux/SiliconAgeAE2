@@ -40,6 +40,18 @@ public class BlockFactoryGatewaySA extends BlockContainer {
 
     @Override
     public boolean onBlockActivated(World w, int x, int y, int z, EntityPlayer p, int s, float hx, float hy, float hz) {
+        ItemStack held = p.getCurrentEquippedItem();
+        if (!p.isSneaking() && held != null && held.getItem() instanceof appeng.api.implementations.items.IMemoryCard) {
+            appeng.api.implementations.items.IMemoryCard card = (appeng.api.implementations.items.IMemoryCard) held.getItem();
+            if (BlockMultiControllerSA.CARD.equals(card.getSettingsName(held))) {
+                if (!w.isRemote) {
+                    com.saae.tile.TileMultiControllerSA controller = com.saae.tile.TileMultiControllerSA.fromCard(card.getData(held));
+                    String message = controller == null ? "network" : controller.bind((TileFactoryGatewaySA)w.getTileEntity(x,y,z),p);
+                    p.addChatMessage(new net.minecraft.util.ChatComponentTranslation("saae.multi."+message));
+                }
+                return true;
+            }
+        }
         if (p.isSneaking()) {
             return false;
         }

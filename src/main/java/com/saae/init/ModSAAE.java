@@ -20,7 +20,7 @@ import net.minecraftforge.oredict.ShapedOreRecipe;
 /** The addon's blocks, items, tile entities, screens' ids and recipes. */
 public final class ModSAAE {
 
-    public static final int GUI_INTERFACE = 0, GUI_ENCODER = 1, GUI_GATEWAY = 2, GUI_GATEWAY_ORES = 3;
+    public static final int GUI_INTERFACE = 0, GUI_ENCODER = 1, GUI_GATEWAY = 2, GUI_GATEWAY_ORES = 3, GUI_MULTI = 4;
 
     public static final CreativeTabs TAB = new CreativeTabs(ReferenceSAAE.ASSETS) {
         @Override
@@ -32,7 +32,7 @@ public final class ModSAAE {
     public static Block patternInterface;
     public static Block encoder;
     public static Item fluidPattern;
-    public static Block gateway;
+    public static Block gateway, multiController;
     public static Item drop;
 
     private ModSAAE() {
@@ -47,6 +47,9 @@ public final class ModSAAE {
         GameRegistry.registerItem(fluidPattern, "fluidPattern");
         GameRegistry.registerTileEntity(TilePatternInterfaceSA.class, ReferenceSAAE.MODID + ".patternInterface");
         GameRegistry.registerTileEntity(TileEncoderSA.class, ReferenceSAAE.MODID + ".encoder");
+        multiController = new com.saae.block.BlockMultiControllerSA();
+        GameRegistry.registerBlock(multiController, ItemBlockTipSAAE.class, "multiController");
+        GameRegistry.registerTileEntity(com.saae.tile.TileMultiControllerSA.class, ReferenceSAAE.MODID + ".multiController");
         gateway = new com.saae.block.BlockFactoryGatewaySA();
         drop = new com.saae.item.ItemFluidDropSA();
         GameRegistry.registerBlock(gateway, ItemBlockTipSAAE.class, "gateway");
@@ -72,6 +75,8 @@ public final class ModSAAE {
                 "EBE", "LIL", "EBE", 'E', eng, 'B', bucket, 'L', logic, 'I', meInterface));
         GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(encoder),
                 "PEP", "ICI", "III", 'P', blank, 'E', eng, 'I', "ingotIron", 'C', net.minecraft.init.Blocks.crafting_table));
+        GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(multiController),
+                "IEI", "LGL", "IEI", 'I', "ingotIron", 'E', eng, 'L', logic, 'G', gateway));
         GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(gateway),
                 "ILI", "BMB", "IEI", 'I', "ingotIron", 'L', logic, 'B', bucket, 'M', meInterface, 'E', eng));
     }

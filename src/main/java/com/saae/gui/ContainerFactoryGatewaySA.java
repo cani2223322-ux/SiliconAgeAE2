@@ -103,7 +103,7 @@ public class ContainerFactoryGatewaySA extends Container {
         TileEntity pt = tile.plant() instanceof TileEntity ? (TileEntity) tile.plant() : null;
         v[1] = pt == null ? 0 : Block.getIdFromBlock(pt.getBlockType());
         v[2] = pt == null ? 0 : pt.getBlockMetadata();
-        v[3] = tile.mode;
+        v[3] = tile.mode | (tile.grouped() ? 32 : 0);
         v[4] = (!tile.feed ? 0 : tile.feedOre ? 2 : 1) | (tile.byproducts ? 4 : 0) | (tile.hasOreLineSwitch() ? 16 | (tile.oreLineOn() ? 8 : 0) : 0);
         int n = Math.min(LINES_UI, tile.lines());
         v[5] = n;
@@ -199,8 +199,10 @@ public class ContainerFactoryGatewaySA extends Container {
         return got[1] == 0 || b == null ? null : new ItemStack(b, 1, got[2]).getDisplayName();
     }
 
+    public boolean grouped() { return (got[3] & 32) != 0; }
+
     public int mode() {
-        return got[3];
+        return got[3] & 31;
     }
 
     /** 0 off, 1 the dust first, 2 the crushed ore first. */
@@ -232,6 +234,7 @@ public class ContainerFactoryGatewaySA extends Container {
 
     @Override
     public boolean enchantItem(EntityPlayer p, int id) {
+        if (tile.grouped() && (!TileFactoryGatewaySA.canConfigure(tile,p) || id != BTN_FEED && id != BTN_ORE_LINE && id != BTN_BYPRODUCTS)) return false;
         if (oreMode() && tile.oreOnly()) {
             if (id != BTN_FEED) {
                 return false;
