@@ -86,6 +86,7 @@ public class PartFluidTerminalSA implements IPart, IGridBlock, IGridHost, IActio
     public int typeMode = TYPE_ALL;
     public boolean showBuckets = false;
     public boolean fillMode = true;
+    public boolean compactGrid = false;
 
     public PartFluidTerminalSA(ItemStack stack) {
         this.partStack = stack == null ? new ItemStack(ModSAAE.fluidTerminal) : stack.copy();
@@ -209,13 +210,14 @@ public class PartFluidTerminalSA implements IPart, IGridBlock, IGridHost, IActio
         rh.setTexture(b);
         rh.renderBlock(x, y, z, renderer);
 
-        // Front slim plate
+        // Front slim plate: skip SOUTH in renderBlock when active so the emissive face has no z-fighting
         rh.setBounds(2.0F, 2.0F, 14.0F, 14.0F, 14.0F, 16.0F);
         rh.setTexture(s, s, b, f, s, s);
-        rh.renderBlock(x, y, z, renderer);
-
-        // Bright emissive overlay on the active screen face
         if (active && iconOn != null) {
+            rh.setFacesToRender(EnumSet.complementOf(EnumSet.of(ForgeDirection.SOUTH)));
+            rh.renderBlock(x, y, z, renderer);
+            rh.setFacesToRender(EnumSet.allOf(ForgeDirection.class));
+
             int rotTop = renderer.uvRotateTop;
             int rotBottom = renderer.uvRotateBottom;
             int rotEast = renderer.uvRotateEast;
@@ -235,6 +237,8 @@ public class PartFluidTerminalSA implements IPart, IGridBlock, IGridHost, IActio
             renderer.uvRotateWest = rotWest;
             renderer.uvRotateNorth = rotNorth;
             renderer.uvRotateSouth = rotSouth;
+        } else {
+            rh.renderBlock(x, y, z, renderer);
         }
     }
 
@@ -283,6 +287,7 @@ public class PartFluidTerminalSA implements IPart, IGridBlock, IGridHost, IActio
         data.setByte("typeMode", (byte) typeMode);
         data.setBoolean("showBuckets", showBuckets);
         data.setBoolean("fillMode", fillMode);
+        data.setBoolean("compactGrid", compactGrid);
     }
 
     @Override
@@ -296,6 +301,7 @@ public class PartFluidTerminalSA implements IPart, IGridBlock, IGridHost, IActio
         typeMode = Math.max(0, Math.min(2, data.getByte("typeMode")));
         showBuckets = data.getBoolean("showBuckets");
         fillMode = !data.hasKey("fillMode") || data.getBoolean("fillMode");
+        compactGrid = data.getBoolean("compactGrid");
     }
 
     @Override

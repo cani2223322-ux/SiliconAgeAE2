@@ -336,6 +336,7 @@ public final class SelfTestSAAE {
         term.typeMode = com.saae.part.PartFluidTerminalSA.TYPE_GAS;
         term.showBuckets = true;
         term.fillMode = false;
+        term.compactGrid = true;
         net.minecraft.nbt.NBTTagCompound tag = new net.minecraft.nbt.NBTTagCompound();
         term.writeToNBT(tag);
         com.saae.part.PartFluidTerminalSA restored = new com.saae.part.PartFluidTerminalSA(
@@ -346,7 +347,8 @@ public final class SelfTestSAAE {
                         && restored.viewMode == com.saae.part.PartFluidTerminalSA.VIEW_CRAFTABLE
                         && restored.typeMode == com.saae.part.PartFluidTerminalSA.TYPE_GAS
                         && restored.showBuckets
-                        && !restored.fillMode,
+                        && !restored.fillMode
+                        && restored.compactGrid,
                 "ME Fluid Terminal settings survive NBT round-trip");
         ItemStack bucket = new ItemStack(Items.bucket);
         ItemStack singularTank = new ItemStack(com.sc.init.ModBlocks.tankSC, 1, 4);

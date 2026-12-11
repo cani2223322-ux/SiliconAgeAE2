@@ -38,6 +38,7 @@ public final class FluidTerminalNetSA {
     public static final int SET_TYPE_MODE = 3;
     public static final int SET_SHOW_BUCKETS = 4;
     public static final int SET_FILL_MODE = 5;
+    public static final int SET_COMPACT_GRID = 6;
 
     private FluidTerminalNetSA() {
     }
@@ -176,6 +177,9 @@ public final class FluidTerminalNetSA {
         public int typeMode;
         public boolean showBuckets;
         public boolean fillMode;
+        public boolean compactGrid;
+        public int freeCpus;
+        public int totalCpus;
         public String selected = "";
         public String statusMsg = "";
         public List<FluidRow> rows = new ArrayList<FluidRow>();
@@ -186,11 +190,14 @@ public final class FluidTerminalNetSA {
         @Override
         public void toBytes(ByteBuf out) {
             out.writeInt(window);
-            int flags = (active ? 1 : 0) | (sortAsc ? 2 : 0) | (showBuckets ? 4 : 0) | (fillMode ? 8 : 0);
+            int flags = (active ? 1 : 0) | (sortAsc ? 2 : 0) | (showBuckets ? 4 : 0)
+                    | (fillMode ? 8 : 0) | (compactGrid ? 16 : 0);
             out.writeByte(flags);
             out.writeByte(sortBy);
             out.writeByte(viewMode);
             out.writeByte(typeMode);
+            out.writeShort(freeCpus);
+            out.writeShort(totalCpus);
             ByteBufUtils.writeUTF8String(out, selected == null ? "" : selected);
             ByteBufUtils.writeUTF8String(out, statusMsg == null ? "" : statusMsg);
             out.writeInt(rows.size());
@@ -210,9 +217,12 @@ public final class FluidTerminalNetSA {
             sortAsc = (flags & 2) != 0;
             showBuckets = (flags & 4) != 0;
             fillMode = (flags & 8) != 0;
+            compactGrid = (flags & 16) != 0;
             sortBy = in.readByte();
             viewMode = in.readByte();
             typeMode = in.readByte();
+            freeCpus = in.readShort();
+            totalCpus = in.readShort();
             selected = ByteBufUtils.readUTF8String(in);
             statusMsg = ByteBufUtils.readUTF8String(in);
             int n = in.readInt();

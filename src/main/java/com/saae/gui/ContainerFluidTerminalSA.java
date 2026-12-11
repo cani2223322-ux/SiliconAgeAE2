@@ -58,9 +58,9 @@ import net.minecraftforge.fluids.FluidStack;
  */
 public class ContainerFluidTerminalSA extends Container {
 
-    public static final int SLOT_IN_X = 203, SLOT_IN_Y = 28;
-    public static final int SLOT_OUT_X = 203, SLOT_OUT_Y = 72;
-    public static final int INV_X = 8, INV_Y = 144, HOTBAR_Y = 202;
+    public static final int SLOT_IN_X = 306, SLOT_IN_Y = 55;
+    public static final int SLOT_OUT_X = 306, SLOT_OUT_Y = 110;
+    public static final int INV_X = 8, INV_Y = 164, HOTBAR_Y = 222;
 
     private final PartFluidTerminalSA part;
     private final EntityPlayer player;
@@ -88,6 +88,9 @@ public class ContainerFluidTerminalSA extends Container {
     public int clientTypeMode;
     public boolean clientShowBuckets;
     public boolean clientFillMode = true;
+    public boolean clientCompactGrid;
+    public int clientFreeCpus;
+    public int clientTotalCpus;
     public String clientSelected = "";
     public String clientStatusMsg = "";
     public List<FluidRow> clientRows = new ArrayList<FluidRow>();
@@ -106,6 +109,7 @@ public class ContainerFluidTerminalSA extends Container {
         this.clientTypeMode = part.typeMode;
         this.clientShowBuckets = part.showBuckets;
         this.clientFillMode = part.fillMode;
+        this.clientCompactGrid = part.compactGrid;
 
         // Slot 0: container input
         addSlotToContainer(new Slot(ioInv, 0, SLOT_IN_X, SLOT_IN_Y) {
@@ -327,6 +331,20 @@ public class ContainerFluidTerminalSA extends Container {
     private void sendSyncIfNeeded(EntityPlayerMP mp, boolean force) {
         boolean active = part.isActive();
         List<FluidRow> rows = active ? collectFluids() : Collections.<FluidRow>emptyList();
+        int freeCpus = 0, totalCpus = 0;
+        if (active && part.getGrid() != null) {
+            ICraftingGrid cg = (ICraftingGrid) part.getGrid().getCache(ICraftingGrid.class);
+            if (cg != null) {
+                for (ICraftingCPU cpu : cg.getCpus()) {
+                    if (cpu != null) {
+                        totalCpus++;
+                        if (!cpu.isBusy()) {
+                            freeCpus++;
+                        }
+                    }
+                }
+            }
+        }
 
         long digest = active ? 17L : 31L;
         digest = digest * 31L + part.sortBy;
@@ -335,6 +353,8 @@ public class ContainerFluidTerminalSA extends Container {
         digest = digest * 31L + part.typeMode;
         digest = digest * 31L + (part.showBuckets ? 1 : 0);
         digest = digest * 31L + (part.fillMode ? 1 : 0);
+        digest = digest * 31L + (part.compactGrid ? 1 : 0);
+        digest = digest * 31L + freeCpus * 1009 + totalCpus;
         digest = digest * 31L + (selectedFluid == null ? 0 : selectedFluid.hashCode());
         digest = digest * 31L + (statusMsg == null ? 0 : statusMsg.hashCode());
         digest = digest * 31L + rows.size();
@@ -359,6 +379,9 @@ public class ContainerFluidTerminalSA extends Container {
         msg.typeMode = part.typeMode;
         msg.showBuckets = part.showBuckets;
         msg.fillMode = part.fillMode;
+        msg.compactGrid = part.compactGrid;
+        msg.freeCpus = freeCpus;
+        msg.totalCpus = totalCpus;
         msg.selected = selectedFluid;
         msg.statusMsg = statusMsg;
         msg.rows = rows;
@@ -562,6 +585,9 @@ public class ContainerFluidTerminalSA extends Container {
                 break;
             case FluidTerminalNetSA.SET_FILL_MODE:
                 part.fillMode = val != 0;
+                break;
+            case FluidTerminalNetSA.SET_COMPACT_GRID:
+                part.compactGrid = val != 0;
                 break;
             default:
                 return;
@@ -846,6 +872,9 @@ public class ContainerFluidTerminalSA extends Container {
         this.clientTypeMode = msg.typeMode;
         this.clientShowBuckets = msg.showBuckets;
         this.clientFillMode = msg.fillMode;
+        this.clientCompactGrid = msg.compactGrid;
+        this.clientFreeCpus = msg.freeCpus;
+        this.clientTotalCpus = msg.totalCpus;
         this.clientSelected = msg.selected == null ? "" : msg.selected;
         this.clientStatusMsg = msg.statusMsg == null ? "" : msg.statusMsg;
         this.clientRows = msg.rows;
