@@ -76,6 +76,78 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
     public int shortAmount;
     private boolean patternsChanged;
 
+    // Optional embedded host when running inside PartPatternInterfaceSA (cable bus panel)
+    private ForgeDirection lockedSide;
+    private appeng.api.parts.IPartHost partHost;
+    private appeng.api.parts.IPart partDelegate;
+    private appeng.api.networking.crafting.ICraftingProvider partProvider;
+    private IActionHost partActionHost;
+    private IGridNode externalNode;
+    private int partTickAccum;
+
+    /** Binds this logic instance to a cable-mounted PartPatternInterfaceSA facing one side. */
+    public void attachToPart(appeng.api.parts.IPart part, appeng.api.parts.IPartHost host,
+            TileEntity hostTile, ForgeDirection side, IGridNode gridNode) {
+        this.partDelegate = part;
+        this.partHost = host;
+        this.lockedSide = side;
+        this.externalNode = gridNode;
+        this.partProvider = part instanceof ICraftingProvider ? (ICraftingProvider) part : null;
+        this.partActionHost = part instanceof IActionHost ? (IActionHost) part : null;
+        if (hostTile != null) {
+            this.worldObj = hostTile.getWorldObj();
+            this.xCoord = hostTile.xCoord;
+            this.yCoord = hostTile.yCoord;
+            this.zCoord = hostTile.zCoord;
+        }
+    }
+
+    /** Periodic server tick driven by PartPatternInterfaceSA via IGridTickable. */
+    public void tickFromPart(IGridNode gridNode, int ticksSinceLastCall) {
+        this.externalNode = gridNode;
+        if (worldObj == null || worldObj.isRemote) {
+            return;
+        }
+        if (patternsChanged && gridNode != null) {
+            patternsChanged = false;
+            IGrid g = gridNode.getGrid();
+            if (g != null) {
+                g.postEvent(new MENetworkCraftingPatternChange(partProvider != null ? partProvider : this, gridNode));
+            }
+        }
+        if (!(sendItems.isEmpty() && sendFluids.isEmpty())) {
+            pushOut();
+        }
+        partTickAccum += Math.max(1, ticksSinceLastCall);
+        if (partTickAccum >= WATCH_EVERY) {
+            partTickAccum = 0;
+            if (!watches.isEmpty() || !repeats.isEmpty()) {
+                checkDefects();
+            }
+            if (online()) {
+                checkTools();
+                collect();
+            }
+        }
+    }
+
+    private IGridNode activeNode() {
+        return partDelegate != null ? externalNode : node;
+    }
+
+    private MachineSource actionSource() {
+        return new MachineSource(partActionHost != null ? partActionHost : this);
+    }
+
+    @Override
+    public void markDirty() {
+        if (partHost != null) {
+            partHost.markForSave();
+        } else {
+            super.markDirty();
+        }
+    }
+
     // ---- the grid ----
 
     @Override
@@ -143,12 +215,12 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
 
     @Override
     public IGridNode getGridNode(ForgeDirection dir) {
-        return node;
+        return activeNode();
     }
 
     @Override
     public IGridNode getActionableNode() {
-        return node;
+        return activeNode();
     }
 
     @Override
@@ -215,7 +287,8 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
 
     /** The network is there and powered, with a channel. */
     public boolean online() {
-        return node != null && node.isActive();
+        IGridNode n = activeNode();
+        return n != null && n.isActive();
     }
 
     // ---- crafting ----
@@ -225,10 +298,11 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         if (!online()) {
             return;
         }
+        appeng.api.networking.crafting.ICraftingMedium medium = partProvider != null ? partProvider : this;
         for (ItemStack p : patterns) {
             FluidPatternDetails d = details(p);
             if (d != null) {
-                helper.addCraftingOption(this, d);
+                helper.addCraftingOption(medium, d);
             }
         }
     }
@@ -264,7 +338,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         if (!fluids.isEmpty() && store == null) {
             return false;
         }
-        MachineSource src = new MachineSource(this);
+        MachineSource src = actionSource();
         for (FluidStack f : fluids) {                         // all there, or the job waits
             IAEFluidStack got = store.extractItems(AEApi.instance().storage().createFluidStack(f), Actionable.SIMULATE, src);
             long have = got == null ? 0 : got.getStackSize();
@@ -442,14 +516,15 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
 
     /** Takes one run's items and fluids out of the network and sends them - all of it, or it waits. */
     private void sendRepeat(Watch r) {
-        IGrid g = node.getGrid();
+        IGridNode n = activeNode();
+        IGrid g = n == null ? null : n.getGrid();
         IStorageGrid sg = g == null ? null : (IStorageGrid) g.getCache(IStorageGrid.class);
         if (sg == null) {
             return;
         }
         IMEMonitor<IAEItemStack> items = sg.getItemInventory();
         IMEMonitor<IAEFluidStack> fluids = sg.getFluidInventory();
-        MachineSource src = new MachineSource(this);
+        MachineSource src = actionSource();
         boolean all = true;
         for (ItemStack s : r.items) {
             IAEItemStack got = items.extractItems(AEApi.instance().storage().createItemStack(s), Actionable.SIMULATE, src);
@@ -573,13 +648,14 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
      * scrap of their defects, into the network: AE2 sees the job's result come in, the machine never jams on full outputs.
      */
     void collect() {
-        IGrid g = node == null ? null : node.getGrid();
+        IGridNode gn = activeNode();
+        IGrid g = gn == null ? null : gn.getGrid();
         IStorageGrid sg = g == null ? null : (IStorageGrid) g.getCache(IStorageGrid.class);
         if (sg == null) {
             return;
         }
         IMEMonitor<IAEItemStack> items = sg.getItemInventory();
-        MachineSource src = new MachineSource(this);
+        MachineSource src = actionSource();
         IMEMonitor<IAEFluidStack> fluidStore = sg.getFluidInventory();
         ItemStack scrap = scrapStack();
         for (int dir = 0; dir < 6; dir++) {
@@ -743,14 +819,15 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
 
     /** Each watched machine has each of its tools: one gone (worn out) - a fresh one from the network, or crafted; nearly worn - one crafted ahead. */
     void checkTools() {
-        IGrid g = node == null ? null : node.getGrid();
+        IGridNode n = activeNode();
+        IGrid g = n == null ? null : n.getGrid();
         IStorageGrid sg = g == null ? null : (IStorageGrid) g.getCache(IStorageGrid.class);
         if (sg == null) {
             return;
         }
         pollToolJob(g);
         IMEMonitor<IAEItemStack> items = sg.getItemInventory();
-        MachineSource src = new MachineSource(this);
+        MachineSource src = actionSource();
         int waitId = -1, state = TOOL_OK;
         for (int dir = 0; dir < 6; dir++) {
             com.sc.tileentity.TileEntityMachineSC m = tools[dir] == null ? null : machineAt(dir);
@@ -842,7 +919,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
             appeng.api.networking.crafting.ICraftingJob job = toolJob.get();
             if (job != null && !job.isSimulation()) {
                 ((appeng.api.networking.crafting.ICraftingGrid) g.getCache(appeng.api.networking.crafting.ICraftingGrid.class))
-                        .submitJob(job, null, null, false, new MachineSource(this));
+                        .submitJob(job, null, null, false, actionSource());
             } else {
                 toolAskedAt = worldObj.getTotalWorldTime();    // can't be made now: asked again later
                 toolFailed = true;
@@ -906,7 +983,8 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
     }
 
     private IMEMonitor<IAEFluidStack> fluidStore() {
-        IGrid g = node == null ? null : node.getGrid();
+        IGridNode n = activeNode();
+        IGrid g = n == null ? null : n.getGrid();
         IStorageGrid sg = g == null ? null : (IStorageGrid) g.getCache(IStorageGrid.class);
         return sg == null ? null : sg.getFluidInventory();
     }
@@ -973,6 +1051,9 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
     }
 
     private TileEntity neighbour(ForgeDirection d) {
+        if (worldObj == null || (lockedSide != null && d != lockedSide)) {
+            return null;
+        }
         TileEntity te = worldObj.getTileEntity(xCoord + d.offsetX, yCoord + d.offsetY, zCoord + d.offsetZ);
         return te instanceof IGridHost ? null : te;            // the ME network itself is never a target
     }
@@ -1098,7 +1179,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         IMEMonitor<IAEFluidStack> store = online() ? fluidStore() : null;
         if (store != null) {
             for (FluidStack f : sendFluids) {
-                store.injectItems(AEApi.instance().storage().createFluidStack(f), Actionable.MODULATE, new MachineSource(this));
+                store.injectItems(AEApi.instance().storage().createFluidStack(f), Actionable.MODULATE, actionSource());
             }
         }
         sendFluids.clear();
@@ -1149,6 +1230,11 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
 
     private void changed() {
         patternsChanged = true;
+        if (partDelegate != null && externalNode != null && externalNode.getGrid() != null) {
+            patternsChanged = false;
+            externalNode.getGrid().postEvent(new MENetworkCraftingPatternChange(
+                    partProvider != null ? partProvider : this, externalNode));
+        }
         markDirty();
     }
 
@@ -1169,6 +1255,10 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
 
     @Override
     public boolean isUseableByPlayer(EntityPlayer p) {
+        if (partHost != null && lockedSide != null) {
+            return partHost.getPart(lockedSide) == partDelegate
+                    && p.getDistanceSq(xCoord + 0.5, yCoord + 0.5, zCoord + 0.5) <= 64;
+        }
         return worldObj.getTileEntity(xCoord, yCoord, zCoord) == this && p.getDistanceSq(xCoord + 0.5, yCoord + 0.5, zCoord + 0.5) <= 64;
     }
 
@@ -1258,10 +1348,12 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         t.setIntArray("ScrapOwed", scrapOwed.clone());
         t.setInteger("Collected", collected);
         t.setInteger("CollectedMb", collectedMb);
-        if (node != null) {
-            node.saveToNBT("node", t);
-        } else if (nodeTag != null) {
-            t.setTag("node", nodeTag.getTag("node"));
+        if (partDelegate == null) {
+            if (node != null) {
+                node.saveToNBT("node", t);
+            } else if (nodeTag != null) {
+                t.setTag("node", nodeTag.getTag("node"));
+            }
         }
     }
 

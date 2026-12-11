@@ -50,6 +50,7 @@ public final class SelfTestSAAE {
             gateway();
             fluidTerminal();
             disposalTank();
+            patternInterfacePart();
         } catch (Throwable t) {
             failed++;
             System.out.println("[SAAE-TEST] FAIL crashed: " + t);
@@ -397,6 +398,49 @@ public final class SelfTestSAAE {
             }
         }
         check(foundRecipe, "ME Disposal Tank mixed AE2+SiliconAge crafting recipe is registered");
+    }
+
+    private static void patternInterfacePart() {
+        check(ModSAAE.patternInterfacePart instanceof appeng.api.parts.IPartItem,
+                "Improved ME Pattern Interface (Flat) is registered as an AE2 IPartItem");
+        appeng.api.parts.IPart part = ((appeng.api.parts.IPartItem) ModSAAE.patternInterfacePart)
+                .createPartFromItemStack(new ItemStack(ModSAAE.patternInterfacePart));
+        check(part instanceof com.saae.part.PartPatternInterfaceSA,
+                "Flat interface item creates PartPatternInterfaceSA");
+        com.saae.part.PartPatternInterfaceSA iface = (com.saae.part.PartPatternInterfaceSA) part;
+        ItemStack pat = new ItemStack(ModSAAE.fluidPattern);
+        new FluidPatternData(Arrays.asList(new ItemStack(Items.coal, 2)),
+                Arrays.asList(new FluidStack(FluidRegistry.WATER, 500)),
+                Arrays.asList(new ItemStack(Items.diamond, 1)), null).write(pat);
+        iface.logic().setInventorySlotContents(0, pat);
+        iface.logic().toggleByproducts();
+        net.minecraft.nbt.NBTTagCompound tag = new net.minecraft.nbt.NBTTagCompound();
+        iface.writeToNBT(tag);
+        com.saae.part.PartPatternInterfaceSA restored = new com.saae.part.PartPatternInterfaceSA(
+                new ItemStack(ModSAAE.patternInterfacePart));
+        restored.readFromNBT(tag);
+        check(restored.logic().getStackInSlot(0) != null
+                        && FluidPatternData.read(restored.logic().getStackInSlot(0)) != null
+                        && restored.logic().byproducts,
+                "Flat interface patterns and byproducts setting survive NBT round-trip");
+        boolean blockToPart = false, partToBlock = false;
+        net.minecraft.item.Item blockItem = net.minecraft.item.Item.getItemFromBlock(ModSAAE.patternInterface);
+        for (Object r : net.minecraft.item.crafting.CraftingManager.getInstance().getRecipeList()) {
+            if (r instanceof net.minecraft.item.crafting.ShapelessRecipes) {
+                net.minecraft.item.crafting.ShapelessRecipes sr = (net.minecraft.item.crafting.ShapelessRecipes) r;
+                ItemStack out = sr.getRecipeOutput();
+                if (out != null && sr.recipeItems != null && sr.recipeItems.size() == 1) {
+                    ItemStack in = (ItemStack) sr.recipeItems.get(0);
+                    if (out.getItem() == ModSAAE.patternInterfacePart && in != null && in.getItem() == blockItem) {
+                        blockToPart = true;
+                    }
+                    if (out.getItem() == blockItem && in != null && in.getItem() == ModSAAE.patternInterfacePart) {
+                        partToBlock = true;
+                    }
+                }
+            }
+        }
+        check(blockToPart && partToBlock, "1x1 shapeless conversion recipes Block <-> Flat Panel are registered");
     }
 
     private static void insertion() {

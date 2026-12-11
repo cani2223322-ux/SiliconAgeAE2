@@ -24,6 +24,7 @@ public class ClientProxySAAE extends CommonProxySAAE {
     public void preInit(FMLPreInitializationEvent e) {
         super.preInit(e);
         MinecraftForge.EVENT_BUS.register(new com.saae.part.PartFluidTerminalSA.TextureHooks());
+        MinecraftForge.EVENT_BUS.register(new com.saae.part.PartPatternInterfaceSA.TextureHooks());
     }
 
     @Override
@@ -31,6 +32,9 @@ public class ClientProxySAAE extends CommonProxySAAE {
         super.init(e);
         if (ModSAAE.fluidTerminal instanceof IPartItem) {
             AEApi.instance().partHelper().setItemBusRenderer((IPartItem) ModSAAE.fluidTerminal);
+        }
+        if (ModSAAE.patternInterfacePart instanceof IPartItem) {
+            AEApi.instance().partHelper().setItemBusRenderer((IPartItem) ModSAAE.patternInterfacePart);
         }
     }
 
@@ -52,6 +56,12 @@ public class ClientProxySAAE extends CommonProxySAAE {
             IPart part = ((IPartHost) te).getPart(ForgeDirection.getOrientation(id - ModSAAE.GUI_FLUID_TERMINAL));
             if (part instanceof com.saae.part.PartFluidTerminalSA) {
                 return new com.saae.gui.GuiFluidTerminalSA(p.inventory, (com.saae.part.PartFluidTerminalSA) part);
+            }
+        }
+        if (id >= ModSAAE.GUI_INTERFACE_PART && id < ModSAAE.GUI_INTERFACE_PART + 6 && te instanceof IPartHost) {
+            IPart part = ((IPartHost) te).getPart(ForgeDirection.getOrientation(id - ModSAAE.GUI_INTERFACE_PART));
+            if (part instanceof com.saae.part.PartPatternInterfaceSA) {
+                return new GuiPatternInterfaceSA(p.inventory, ((com.saae.part.PartPatternInterfaceSA) part).logic());
             }
         }
         return null;

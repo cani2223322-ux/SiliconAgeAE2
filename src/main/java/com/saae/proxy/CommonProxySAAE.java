@@ -55,6 +55,14 @@ public class CommonProxySAAE implements IGuiHandler {
                 return new com.saae.gui.ContainerFluidTerminalSA(p.inventory, (com.saae.part.PartFluidTerminalSA) part);
             }
         }
+        if (id >= ModSAAE.GUI_INTERFACE_PART && id < ModSAAE.GUI_INTERFACE_PART + 6
+                && te instanceof appeng.api.parts.IPartHost) {
+            appeng.api.parts.IPart part = ((appeng.api.parts.IPartHost) te).getPart(
+                    net.minecraftforge.common.util.ForgeDirection.getOrientation(id - ModSAAE.GUI_INTERFACE_PART));
+            if (part instanceof com.saae.part.PartPatternInterfaceSA) {
+                return new ContainerPatternInterfaceSA(p.inventory, ((com.saae.part.PartPatternInterfaceSA) part).logic());
+            }
+        }
         return null;
     }
 

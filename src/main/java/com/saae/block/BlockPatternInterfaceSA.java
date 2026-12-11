@@ -25,7 +25,7 @@ import net.minecraft.world.World;
 public class BlockPatternInterfaceSA extends BlockContainer {
 
     @SideOnly(Side.CLIENT)
-    private IIcon side;
+    private IIcon side, bottom;
 
     public BlockPatternInterfaceSA() {
         super(Material.iron);
@@ -88,11 +88,18 @@ public class BlockPatternInterfaceSA extends BlockContainer {
     public void registerBlockIcons(IIconRegister reg) {
         blockIcon = reg.registerIcon(ReferenceSAAE.ASSETS + ":pattern_interface");
         side = reg.registerIcon(ReferenceSAAE.ASSETS + ":pattern_interface_side");
+        bottom = reg.registerIcon(ReferenceSAAE.ASSETS + ":pattern_interface_bottom");
     }
 
     @Override
     @SideOnly(Side.CLIENT)
     public IIcon getIcon(int s, int meta) {
-        return s < 2 ? blockIcon : side;
+        if (s == 1) {
+            return blockIcon;
+        }
+        if (s == 0) {
+            return bottom;
+        }
+        return side;
     }
 }

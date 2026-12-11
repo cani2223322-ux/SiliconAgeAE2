@@ -21,7 +21,7 @@ import net.minecraftforge.oredict.ShapedOreRecipe;
 public final class ModSAAE {
 
     public static final int GUI_INTERFACE = 0, GUI_ENCODER = 1, GUI_GATEWAY = 2, GUI_GATEWAY_ORES = 3, GUI_MULTI = 4,
-            GUI_FLUID_TERMINAL = 10;
+            GUI_FLUID_TERMINAL = 10, GUI_INTERFACE_PART = 20;
 
     public static final CreativeTabs TAB = new CreativeTabs(ReferenceSAAE.ASSETS) {
         @Override
@@ -36,6 +36,7 @@ public final class ModSAAE {
     public static Block gateway, multiController, disposalTank;
     public static Item drop;
     public static Item fluidTerminal;
+    public static Item patternInterfacePart;
 
     private ModSAAE() {
     }
@@ -59,6 +60,8 @@ public final class ModSAAE {
         GameRegistry.registerTileEntity(com.saae.tile.TileFactoryGatewaySA.class, ReferenceSAAE.MODID + ".gateway");
         fluidTerminal = new com.saae.part.ItemFluidTerminalSA();
         GameRegistry.registerItem(fluidTerminal, "fluidTerminal");
+        patternInterfacePart = new com.saae.part.ItemPatternInterfacePartSA();
+        GameRegistry.registerItem(patternInterfacePart, "patternInterfacePart");
         disposalTank = new com.saae.block.BlockDisposalTankSA();
         GameRegistry.registerBlock(disposalTank, ItemBlockTipSAAE.class, "disposalTank");
         GameRegistry.registerTileEntity(com.saae.tile.TileDisposalTankSA.class, ReferenceSAAE.MODID + ".disposalTank");
@@ -80,6 +83,8 @@ public final class ModSAAE {
         }
         GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(patternInterface),
                 "EBE", "LIL", "EBE", 'E', eng, 'B', bucket, 'L', logic, 'I', meInterface));
+        GameRegistry.addShapelessRecipe(new ItemStack(patternInterfacePart), new ItemStack(patternInterface));
+        GameRegistry.addShapelessRecipe(new ItemStack(patternInterface), new ItemStack(patternInterfacePart));
         GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(encoder),
                 "PEP", "ICI", "III", 'P', blank, 'E', eng, 'I', "ingotIron", 'C', net.minecraft.init.Blocks.crafting_table));
         GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(multiController),

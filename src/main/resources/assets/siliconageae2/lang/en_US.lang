@@ -311,3 +311,7 @@ saae.multi.disposal.add.search=Search fluid or gas...
 saae.multi.disposal.add.none=Nothing found
 saae.multi.disposal.drain.title=Drain amount
 saae.multi.disposal.cancel=Cancel
+
+item.siliconageae2.patternInterfacePart.name=Improved ME Pattern Interface
+item.siliconageae2.patternInterfacePart.tip=Flat cable-mounted version (attaches to an ME cable facing a machine)
+item.siliconageae2.patternInterfacePart.tip.more=Works identically to the full-block Improved ME Pattern Interface (36 fluid/gas patterns, automatic tool replacement, defect re-runs, product & by-product collection), targeting only the machine on the side the panel faces.\nUp to 6 panels fit on one ME cable (1 channel each). Converts back and forth with the full block in a 1x1 crafting grid.
