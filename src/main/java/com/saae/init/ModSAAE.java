@@ -33,7 +33,7 @@ public final class ModSAAE {
     public static Block patternInterface;
     public static Block encoder;
     public static Item fluidPattern;
-    public static Block gateway, multiController;
+    public static Block gateway, multiController, disposalTank;
     public static Item drop;
     public static Item fluidTerminal;
 
@@ -59,6 +59,9 @@ public final class ModSAAE {
         GameRegistry.registerTileEntity(com.saae.tile.TileFactoryGatewaySA.class, ReferenceSAAE.MODID + ".gateway");
         fluidTerminal = new com.saae.part.ItemFluidTerminalSA();
         GameRegistry.registerItem(fluidTerminal, "fluidTerminal");
+        disposalTank = new com.saae.block.BlockDisposalTankSA();
+        GameRegistry.registerBlock(disposalTank, ItemBlockTipSAAE.class, "disposalTank");
+        GameRegistry.registerTileEntity(com.saae.tile.TileDisposalTankSA.class, ReferenceSAAE.MODID + ".disposalTank");
     }
 
     /**
@@ -91,6 +94,15 @@ public final class ModSAAE {
             GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(fluidTerminal),
                     "SBS", "LTK", "SES",
                     'S', steel, 'B', tank, 'L', logic, 'T', meTerminal, 'K', transistor, 'E', eng));
+        }
+        ItemStack annihilation = AEApi.instance().definitions().materials().annihilationCore().maybeStack(1).orNull();
+        if (annihilation != null && com.sc.init.ModBlocks.disposalTank != null && com.sc.init.ModItems.siliconMaterial != null) {
+            ItemStack steel = com.sc.init.ModItems.ingot.stackOf(com.sc.util.Material.STEEL);
+            ItemStack baseDisposal = new ItemStack(com.sc.init.ModBlocks.disposalTank);
+            ItemStack transistor = com.sc.init.ModItems.siliconMaterial.stackOf(com.sc.util.SiliconMaterial.TRANSISTOR);
+            GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(disposalTank),
+                    "SAS", "LDE", "SKS",
+                    'S', steel, 'A', annihilation, 'L', logic, 'D', baseDisposal, 'E', eng, 'K', transistor));
         }
     }
 }

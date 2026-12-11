@@ -29,6 +29,38 @@ public class ContainerMultiControllerSA extends Container {
         pendingRename=null;
         renamePlayer=null;
     }
+
+    void handleDisposalAction(EntityPlayer player, DisposalActionSA msg) {
+        if (player == null || !canInteractWith(player) || !TileFactoryGatewaySA.canConfigure(tile, player)) {
+            return;
+        }
+        switch (msg.action) {
+            case DisposalActionSA.ACT_TOGGLE:
+                tile.toggleDisposalEnabled();
+                break;
+            case DisposalActionSA.ACT_ADD:
+                tile.addDisposalRule(msg.fluid);
+                break;
+            case DisposalActionSA.ACT_REMOVE:
+                tile.removeDisposalRule(msg.fluid);
+                break;
+            case DisposalActionSA.ACT_ADJUST_MAX:
+                tile.adjustDisposalMax(msg.fluid, (int) msg.amount);
+                break;
+            case DisposalActionSA.ACT_DRAIN:
+                tile.startDisposalDrain(msg.fluid, msg.amount, false);
+                break;
+            case DisposalActionSA.ACT_DRAIN_ZERO:
+                tile.startDisposalDrain(msg.fluid, 0L, true);
+                break;
+            case DisposalActionSA.ACT_STOP_DRAIN:
+                tile.stopDisposalDrain(msg.fluid);
+                break;
+            default:
+                return;
+        }
+        detectAndSendChanges();
+    }
     public ContainerMultiControllerSA(TileMultiControllerSA t) {
         tile = t;
         addSlotToContainer(new Slot(display, 0, -10000, -10000) {
@@ -98,10 +130,10 @@ public class ContainerMultiControllerSA extends Container {
         if (!canInteractWith(p) || !TileFactoryGatewaySA.canConfigure(tile, p))
             return false;
         NBTTagCompound n = data();
-        if (button >= 50 && button <= 52 && other.isEmpty()) {
+        if (button >= 50 && button <= 53 && other.isEmpty()) {
             int[] counts = n.getIntArray("families");
-            if (counts.length != 3 || counts[button-50] == 0) return false;
-            section = button-50;
+            if (counts.length <= button - 50 || counts[button - 50] == 0) return false;
+            section = button - 50;
             page = productPage = 0;
             selected = "";
         } else if ((button >= 0 && button < 16) || (button >= 40 && button < 48)

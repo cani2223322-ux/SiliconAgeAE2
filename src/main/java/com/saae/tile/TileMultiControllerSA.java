@@ -34,9 +34,11 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 import net.minecraftforge.common.DimensionManager;
+import net.minecraftforge.fluids.FluidRegistry;
 
 public class TileMultiControllerSA extends TileFactoryGatewaySA {
     private static final Material[] PRODUCTS = {Material.MAGNESIUM, Material.ALUMINIUM, Material.STEEL, Material.TITANIUM};
@@ -117,6 +119,46 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
             return null;
         TileEntity te = w.getTileEntity(x, y, z);
         return te instanceof TileFactoryGatewaySA ? (TileFactoryGatewaySA) te : null;
+    }
+
+    static TileDisposalTankSA disposalAt(int dim, int x, int y, int z) {
+        World w = DimensionManager.getWorld(dim);
+        if (w == null || !w.blockExists(x, y, z))
+            return null;
+        TileEntity te = w.getTileEntity(x, y, z);
+        return te instanceof TileDisposalTankSA ? (TileDisposalTankSA) te : null;
+    }
+
+    public static boolean isDisposalBound(String id) {
+        return FactoryGroupsSA.get().forDisposal(id) != null;
+    }
+
+    private TileDisposalTankSA reachableDisposal(DisposalTank d) {
+        TileDisposalTankSA t = disposalAt(d.dim, d.x, d.y, d.z);
+        if (t == null || !t.online() || t.grid() != grid() || !d.key.equals(t.disposalId()))
+            return null;
+        return t;
+    }
+
+    public String bindDisposal(TileDisposalTankSA t, EntityPlayer p) {
+        if (!canConfigure(this, p) || !TileDisposalTankSA.canConfigure(t, p))
+            return "permission";
+        if (!online() || !t.online() || grid() != t.grid())
+            return "network";
+        if (!active())
+            return "passive";
+        FactoryGroupsSA data = FactoryGroupsSA.get();
+        if (data.forDisposal(t.disposalId()) != null)
+            return "bound";
+        DisposalTank d = new DisposalTank();
+        d.key = t.disposalId();
+        d.dim = t.getWorldObj().provider.dimensionId;
+        d.x = t.xCoord;
+        d.y = t.yCoord;
+        d.z = t.zCoord;
+        group().disposals.add(d);
+        data.markDirty();
+        return "disposal.linked";
     }
     public static TileMultiControllerSA fromCard(NBTTagCompound n) {
         TileFactoryGatewaySA t = at(n.getInteger("dim"), n.getInteger("x"), n.getInteger("y"), n.getInteger("z"));
@@ -286,6 +328,117 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
             int shortage = g.keep[l] * unit(l) - meHas[l];
             if (shortage > 0) allocate(g, l, shortage - g.assigned(l, false), false);
         }
+        tickDisposal(g, storage);
+    }
+
+    private long fluidStockMb(IStorageGrid storage, String fluidName) {
+        if (storage == null || storage.getFluidInventory() == null || fluidName == null || fluidName.isEmpty())
+            return 0L;
+        Fluid f = FluidRegistry.getFluid(fluidName);
+        if (f == null)
+            return 0L;
+        IAEFluidStack st = storage.getFluidInventory().getStorageList().findPrecise(
+                AEApi.instance().storage().createFluidStack(new FluidStack(f, 1)));
+        return st == null ? 0L : Math.max(0L, st.getStackSize());
+    }
+
+    private int keepFloorBuckets(Group g, String fluidName) {
+        if (fluidName == null || fluidName.isEmpty())
+            return 0;
+        for (int l = CHEMISTRY; l < LINES; l++) {
+            Fluid f = fluid(l);
+            if (f != null && fluidName.equals(f.getName())) {
+                return g.keep[l];
+            }
+        }
+        return 0;
+    }
+
+    private long drainAcrossTanks(List<TileDisposalTankSA> tanks, int[] budgets, IStorageGrid storage, Fluid f, long want) {
+        long total = 0L;
+        for (int i = 0; i < tanks.size() && want > 0L; i++) {
+            if (budgets[i] <= 0)
+                continue;
+            int step = (int) Math.min(want, budgets[i]);
+            int moved = tanks.get(i).voidFluid(storage, f, step);
+            if (moved > 0) {
+                budgets[i] -= moved;
+                want -= moved;
+                total += moved;
+            }
+        }
+        return total;
+    }
+
+    private void tickDisposal(Group g, IStorageGrid storage) {
+        boolean dirty = false;
+        for (int i = g.disposals.size() - 1; i >= 0; i--) {
+            if (g.disposals.get(i).detach) {
+                g.disposals.remove(i);
+                dirty = true;
+            }
+        }
+        if (!g.disposalEnabled || g.disposalRules.isEmpty() || g.disposals.isEmpty() || storage == null) {
+            if (dirty) FactoryGroupsSA.get().markDirty();
+            return;
+        }
+        List<TileDisposalTankSA> activeTanks = new ArrayList<TileDisposalTankSA>();
+        for (DisposalTank d : g.disposals) {
+            TileDisposalTankSA t = reachableDisposal(d);
+            if (t != null) activeTanks.add(t);
+        }
+        if (activeTanks.isEmpty()) {
+            if (dirty) FactoryGroupsSA.get().markDirty();
+            return;
+        }
+        int[] budgets = new int[activeTanks.size()];
+        for (int i = 0; i < budgets.length; i++) budgets[i] = TileDisposalTankSA.RATE_PER_SECOND;
+
+        for (DisposalRule r : g.disposalRules) {
+            Fluid f = FluidRegistry.getFluid(r.fluid);
+            if (f == null) continue;
+            long curStock = fluidStockMb(storage, r.fluid);
+
+            // 1. Ordered / manual drain (to zero or exact mB)
+            if (r.drainToZero) {
+                if (curStock <= 0L) {
+                    r.drainToZero = false;
+                    dirty = true;
+                } else {
+                    long moved = drainAcrossTanks(activeTanks, budgets, storage, f, curStock);
+                    curStock -= moved;
+                    if (curStock <= 0L) {
+                        r.drainToZero = false;
+                        dirty = true;
+                    }
+                }
+            } else if (r.drainOrder > 0L) {
+                if (curStock <= 0L) {
+                    r.drainOrder = 0L;
+                    dirty = true;
+                } else {
+                    long want = Math.min(curStock, r.drainOrder);
+                    long moved = drainAcrossTanks(activeTanks, budgets, storage, f, want);
+                    if (moved > 0L) {
+                        curStock -= moved;
+                        r.drainOrder = Math.max(0L, r.drainOrder - moved);
+                        dirty = true;
+                    }
+                }
+            }
+
+            // 2. Automatic upper threshold ("Maximum") with anti-loop floor from chemical "Keep"
+            if (r.maxBuckets > 0 && curStock > 0L) {
+                long floorMb = (long) keepFloorBuckets(g, r.fluid) * 1000L;
+                long effectiveMaxMb = Math.max((long) r.maxBuckets * 1000L, floorMb);
+                if (curStock > effectiveMaxMb) {
+                    drainAcrossTanks(activeTanks, budgets, storage, f, curStock - effectiveMaxMb);
+                }
+            }
+        }
+        if (dirty) {
+            FactoryGroupsSA.get().markDirty();
+        }
     }
     private void settle(Group g, Member m, TileFactoryGatewaySA t, int l, IStorageGrid storage) {
         Lot lot = m.lots[l];
@@ -387,17 +540,78 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
             break;
         }
         n.setInteger("count", g.members.size());
-        int[] counts = new int[3];
+        int[] counts = new int[4];
         List<Member> visible = new ArrayList<Member>();
-        int[] lengths = new int[3];
+        int[] lengths = new int[4];
         for (Member m : g.members) {
             int family = m.offset == CHEMISTRY ? 1 : m.offset == ELECTRONICS ? 2 : 0;
             counts[family]++;
             lengths[family] = Math.max(lengths[family], m.lines);
         }
-        if (section >= 0 && counts[section] == 0) {
+        counts[3] = g.disposals.size();
+        lengths[3] = g.disposalRules.size();
+        if (section >= 0 && (section >= 4 || counts[section] == 0)) {
             section = 0;
-            while (section < 2 && counts[section] == 0) section++;
+            while (section < 3 && counts[section] == 0) section++;
+        }
+        if (section == 3) {
+            IStorageGrid storage = grid() == null ? null : (IStorageGrid) grid().getCache(IStorageGrid.class);
+            int onlineTanks = 0;
+            for (DisposalTank d : g.disposals) {
+                if (reachableDisposal(d) != null) onlineTanks++;
+            }
+            n.setIntArray("families", counts);
+            n.setInteger("section", 3);
+            n.setInteger("start", 0);
+            n.setInteger("length", g.disposalRules.size());
+            n.setInteger("count", g.disposals.size());
+            n.setInteger("visible", g.disposals.size());
+            page = Math.max(0, Math.min(page, Math.max(0, (g.disposals.size() - 1) / 4)));
+            n.setInteger("page", page);
+            n.setBoolean("disposalEnabled", g.disposalEnabled);
+            n.setInteger("disposalOnline", onlineTanks);
+            n.setInteger("disposalRate", onlineTanks * TileDisposalTankSA.RATE_PER_SECOND);
+
+            NBTTagList ruleTags = new NBTTagList();
+            for (DisposalRule r : g.disposalRules) {
+                NBTTagCompound rt = new NBTTagCompound();
+                rt.setString("fluid", r.fluid);
+                rt.setLong("stock", fluidStockMb(storage, r.fluid));
+                rt.setInteger("max", r.maxBuckets);
+                rt.setLong("drain", r.drainOrder);
+                rt.setBoolean("zero", r.drainToZero);
+                rt.setInteger("keepFloor", keepFloorBuckets(g, r.fluid));
+                ruleTags.appendTag(rt);
+            }
+            n.setTag("dRules", ruleTags);
+
+            NBTTagList meFluidTags = new NBTTagList();
+            if (storage != null && storage.getFluidInventory() != null) {
+                for (IAEFluidStack fs : storage.getFluidInventory().getStorageList()) {
+                    if (fs != null && fs.getFluid() != null && fs.getStackSize() > 0) {
+                        NBTTagCompound ft = new NBTTagCompound();
+                        ft.setString("f", fs.getFluid().getName());
+                        ft.setLong("amt", fs.getStackSize());
+                        meFluidTags.appendTag(ft);
+                    }
+                }
+            }
+            n.setTag("meFluids", meFluidTags);
+
+            for (int i = 0; i < 4 && page * 4 + i < g.disposals.size(); i++) {
+                DisposalTank d = g.disposals.get(page * 4 + i);
+                TileDisposalTankSA t = reachableDisposal(d);
+                NBTTagCompound row = new NBTTagCompound();
+                row.setString("id", d.key);
+                row.setString("name", d.name);
+                row.setBoolean("online", t != null);
+                row.setString("pos", d.dim + " / " + d.x + ", " + d.y + ", " + d.z);
+                row.setBoolean("detach", d.detach);
+                row.setInteger("rate", t == null ? 0 : t.lastRatePerSecond());
+                row.setString("lastFluid", t == null ? "" : t.lastFluid());
+                n.setTag("row" + i, row);
+            }
+            return n;
         }
         int offset = section == 1 ? CHEMISTRY : section == 2 ? ELECTRONICS : 0;
         for (Member m : g.members)
@@ -444,12 +658,88 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
     }
     public void renameMember(String id, String name) {
         if (!active()) return;
-        for (Member m : group().members) {
+        Group g = group();
+        for (Member m : g.members) {
             if (m.key.equals(id)) {
                 m.name = name;
                 FactoryGroupsSA.get().markDirty();
                 return;
             }
+        }
+        for (DisposalTank d : g.disposals) {
+            if (d.key.equals(id)) {
+                d.name = name;
+                FactoryGroupsSA.get().markDirty();
+                return;
+            }
+        }
+    }
+
+    public void toggleDisposalEnabled() {
+        if (!active()) return;
+        Group g = group();
+        g.disposalEnabled = !g.disposalEnabled;
+        FactoryGroupsSA.get().markDirty();
+    }
+
+    public void addDisposalRule(String fluidName) {
+        if (!active() || fluidName == null || fluidName.isEmpty()) return;
+        if (FluidRegistry.getFluid(fluidName) == null) return;
+        Group g = group();
+        if (g.ruleFor(fluidName) == null) {
+            g.disposalRules.add(new DisposalRule(fluidName));
+            FactoryGroupsSA.get().markDirty();
+        }
+    }
+
+    public void removeDisposalRule(String fluidName) {
+        if (!active() || fluidName == null || fluidName.isEmpty()) return;
+        Group g = group();
+        for (int i = g.disposalRules.size() - 1; i >= 0; i--) {
+            if (fluidName.equals(g.disposalRules.get(i).fluid)) {
+                g.disposalRules.remove(i);
+                FactoryGroupsSA.get().markDirty();
+                return;
+            }
+        }
+    }
+
+    public void adjustDisposalMax(String fluidName, int stepBuckets) {
+        if (!active() || fluidName == null || fluidName.isEmpty()) return;
+        Group g = group();
+        DisposalRule r = g.ruleFor(fluidName);
+        if (r == null) return;
+        r.maxBuckets = Math.max(0, Math.min(100000, r.maxBuckets + stepBuckets));
+        FactoryGroupsSA.get().markDirty();
+    }
+
+    public void startDisposalDrain(String fluidName, long amountMb, boolean toZero) {
+        if (!active() || fluidName == null || fluidName.isEmpty()) return;
+        if (FluidRegistry.getFluid(fluidName) == null) return;
+        Group g = group();
+        DisposalRule r = g.ruleFor(fluidName);
+        if (r == null) {
+            r = new DisposalRule(fluidName);
+            g.disposalRules.add(r);
+        }
+        if (toZero) {
+            r.drainToZero = true;
+            r.drainOrder = 0L;
+        } else {
+            r.drainToZero = false;
+            r.drainOrder = Math.max(0L, Math.min(1000000000L, amountMb));
+        }
+        FactoryGroupsSA.get().markDirty();
+    }
+
+    public void stopDisposalDrain(String fluidName) {
+        if (!active() || fluidName == null || fluidName.isEmpty()) return;
+        Group g = group();
+        DisposalRule r = g.ruleFor(fluidName);
+        if (r != null) {
+            r.drainToZero = false;
+            r.drainOrder = 0L;
+            FactoryGroupsSA.get().markDirty();
         }
     }
     private List<Group> mergeCandidates(Group g) {
@@ -462,11 +752,20 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
         if (result.isEmpty() && (g.leader || leaders().isEmpty())) {
             for (Group owner : FactoryGroupsSA.get().groups.values())
                 if (owner.broken && owner.leader) {
+                    boolean found = false;
                     for (Member m : owner.members)
                         if (reachable(m) != null) {
-                            result.add(owner);
+                            found = true;
                             break;
                         }
+                    if (!found) {
+                        for (DisposalTank d : owner.disposals)
+                            if (reachableDisposal(d) != null) {
+                                found = true;
+                                break;
+                            }
+                    }
+                    if (found) result.add(owner);
                 }
         }
         return result;
@@ -493,6 +792,18 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
         }
         g.members.addAll(source.members);
         source.members.clear();
+        for (DisposalTank d : source.disposals) {
+            if (FactoryGroupsSA.get().forDisposal(d.key) == source) {
+                g.disposals.add(d);
+            }
+        }
+        source.disposals.clear();
+        for (DisposalRule r : source.disposalRules) {
+            if (g.ruleFor(r.fluid) == null) {
+                g.disposalRules.add(r);
+            }
+        }
+        source.disposalRules.clear();
         g.leader = true;
         source.leader = false;
         FactoryGroupsSA.get().markDirty();
@@ -500,11 +811,20 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
         return true;
     }
     public void detach(String id) {
-        if (active())
-            for (Member m : group().members)
+        if (active()) {
+            Group g = group();
+            for (Member m : g.members)
                 if (m.key.equals(id)) {
                     m.detach = true;
                     FactoryGroupsSA.get().markDirty();
+                    return;
                 }
+            for (DisposalTank d : g.disposals)
+                if (d.key.equals(id)) {
+                    d.detach = true;
+                    FactoryGroupsSA.get().markDirty();
+                    return;
+                }
+        }
     }
 }

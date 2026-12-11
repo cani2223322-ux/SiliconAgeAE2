@@ -24,6 +24,7 @@ public class CommonProxySAAE implements IGuiHandler {
 
     public void init(FMLInitializationEvent e) {
         com.saae.gui.RenameFactorySA.register();
+        com.saae.gui.DisposalActionSA.register();
         com.saae.gui.FluidTerminalNetSA.register();
         NetworkRegistry.INSTANCE.registerGuiHandler(SAAEMod.instance, this);
         ModSAAE.recipes();

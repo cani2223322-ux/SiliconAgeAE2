@@ -97,12 +97,85 @@ public class FactoryGroupsSA extends WorldSavedData {
             return m;
         }
     }
+    static final class DisposalTank {
+        String key, name = "";
+        int dim, x, y, z;
+        boolean detach;
+
+        NBTTagCompound save() {
+            NBTTagCompound n = new NBTTagCompound();
+            n.setString("key", key);
+            n.setString("name", name);
+            n.setInteger("dim", dim);
+            n.setInteger("x", x);
+            n.setInteger("y", y);
+            n.setInteger("z", z);
+            n.setBoolean("detach", detach);
+            return n;
+        }
+
+        static DisposalTank load(NBTTagCompound n) {
+            DisposalTank d = new DisposalTank();
+            d.key = n.getString("key");
+            d.name = n.getString("name");
+            d.dim = n.getInteger("dim");
+            d.x = n.getInteger("x");
+            d.y = n.getInteger("y");
+            d.z = n.getInteger("z");
+            d.detach = n.getBoolean("detach");
+            return d;
+        }
+    }
+
+    static final class DisposalRule {
+        String fluid = "";
+        int maxBuckets;
+        long drainOrder;
+        boolean drainToZero;
+
+        DisposalRule(String fluid) {
+            this.fluid = fluid == null ? "" : fluid;
+        }
+
+        NBTTagCompound save() {
+            NBTTagCompound n = new NBTTagCompound();
+            n.setString("fluid", fluid);
+            n.setInteger("max", maxBuckets);
+            n.setLong("drain", drainOrder);
+            n.setBoolean("zero", drainToZero);
+            return n;
+        }
+
+        static DisposalRule load(NBTTagCompound n) {
+            DisposalRule r = new DisposalRule(n.getString("fluid"));
+            r.maxBuckets = Math.max(0, Math.min(100000, n.getInteger("max")));
+            r.drainOrder = Math.max(0L, n.getLong("drain"));
+            r.drainToZero = n.getBoolean("zero");
+            return r;
+        }
+    }
+
     static final class Group {
         String id;
         boolean leader, broken;
         int dim, x, y, z, cursor;
         final int[] keep = new int[LINES], orders = new int[LINES];
         final List<Member> members = new ArrayList<Member>();
+        boolean disposalEnabled = true;
+        final List<DisposalTank> disposals = new ArrayList<DisposalTank>();
+        final List<DisposalRule> disposalRules = new ArrayList<DisposalRule>();
+
+        DisposalRule ruleFor(String fluid) {
+            if (fluid == null || fluid.isEmpty()) {
+                return null;
+            }
+            for (DisposalRule r : disposalRules) {
+                if (fluid.equals(r.fluid)) {
+                    return r;
+                }
+            }
+            return null;
+        }
         int assigned(int l, boolean cpu) {
             int n = 0;
             for (Member m : members) {
@@ -126,6 +199,13 @@ public class FactoryGroupsSA extends WorldSavedData {
             NBTTagList list = new NBTTagList();
             for (Member m : members) list.appendTag(m.save());
             n.setTag("members", list);
+            n.setBoolean("disposalEnabled", disposalEnabled);
+            NBTTagList dList = new NBTTagList();
+            for (DisposalTank d : disposals) dList.appendTag(d.save());
+            n.setTag("disposals", dList);
+            NBTTagList rList = new NBTTagList();
+            for (DisposalRule r : disposalRules) rList.appendTag(r.save());
+            n.setTag("dRules", rList);
             return n;
         }
         static Group load(NBTTagCompound n) {
@@ -142,6 +222,15 @@ public class FactoryGroupsSA extends WorldSavedData {
             System.arraycopy(o, 0, g.orders, 0, Math.min(LINES, o.length));
             NBTTagList list = n.getTagList("members", 10);
             for (int i = 0; i < list.tagCount(); i++) g.members.add(Member.load(list.getCompoundTagAt(i)));
+            g.disposalEnabled = !n.hasKey("disposalEnabled") || n.getBoolean("disposalEnabled");
+            if (n.hasKey("disposals")) {
+                NBTTagList dList = n.getTagList("disposals", 10);
+                for (int i = 0; i < dList.tagCount(); i++) g.disposals.add(DisposalTank.load(dList.getCompoundTagAt(i)));
+            }
+            if (n.hasKey("dRules")) {
+                NBTTagList rList = n.getTagList("dRules", 10);
+                for (int i = 0; i < rList.tagCount(); i++) g.disposalRules.add(DisposalRule.load(rList.getCompoundTagAt(i)));
+            }
             return g;
         }
     }
@@ -150,6 +239,14 @@ public class FactoryGroupsSA extends WorldSavedData {
             for (Group g : groups.values())
                 for (Member m : g.members)
                     if (m.key.equals(key))
+                        return g;
+        return null;
+    }
+    Group forDisposal(String key) {
+        if (key != null && !key.isEmpty())
+            for (Group g : groups.values())
+                for (DisposalTank d : g.disposals)
+                    if (key.equals(d.key))
                         return g;
         return null;
     }

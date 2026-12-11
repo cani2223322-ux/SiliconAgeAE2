@@ -49,6 +49,7 @@ public final class SelfTestSAAE {
             insertion();
             gateway();
             fluidTerminal();
+            disposalTank();
         } catch (Throwable t) {
             failed++;
             System.out.println("[SAAE-TEST] FAIL crashed: " + t);
@@ -367,6 +368,35 @@ public final class SelfTestSAAE {
             }
         }
         check(foundRecipe, "ME Fluid Terminal mixed AE2+SiliconAge crafting recipe is registered");
+    }
+
+    private static void disposalTank() {
+        check(ModSAAE.disposalTank instanceof com.saae.block.BlockDisposalTankSA,
+                "ME Disposal Tank block is registered");
+        net.minecraft.tileentity.TileEntity te = ModSAAE.disposalTank.createTileEntity(null, 0);
+        check(te instanceof com.saae.tile.TileDisposalTankSA,
+                "ME Disposal Tank creates TileDisposalTankSA");
+        com.saae.tile.TileDisposalTankSA tank = (com.saae.tile.TileDisposalTankSA) te;
+        String id = tank.disposalId();
+        net.minecraft.nbt.NBTTagCompound tag = new net.minecraft.nbt.NBTTagCompound();
+        tank.writeToNBT(tag);
+        com.saae.tile.TileDisposalTankSA restored = new com.saae.tile.TileDisposalTankSA();
+        restored.readFromNBT(tag);
+        check(id != null && !id.isEmpty() && id.equals(restored.disposalId())
+                        && com.saae.tile.TileDisposalTankSA.RATE_PER_SECOND == 50000,
+                "ME Disposal Tank id survives NBT round-trip and rate is 50000 mB/s");
+        boolean foundRecipe = false;
+        net.minecraft.item.Item blockItem = net.minecraft.item.Item.getItemFromBlock(ModSAAE.disposalTank);
+        for (Object r : net.minecraft.item.crafting.CraftingManager.getInstance().getRecipeList()) {
+            if (r instanceof net.minecraft.item.crafting.IRecipe) {
+                ItemStack out = ((net.minecraft.item.crafting.IRecipe) r).getRecipeOutput();
+                if (out != null && out.getItem() == blockItem) {
+                    foundRecipe = true;
+                    break;
+                }
+            }
+        }
+        check(foundRecipe, "ME Disposal Tank mixed AE2+SiliconAge crafting recipe is registered");
     }
 
     private static void insertion() {
