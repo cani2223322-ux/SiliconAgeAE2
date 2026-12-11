@@ -91,6 +91,8 @@ public class ContainerMultiControllerSA extends Container {
     public ItemStack transferStackInSlot(EntityPlayer p, int slot) {
         return null;
     }
+    static final int THOUSAND_BASE = 56;
+
     @Override
     public boolean enchantItem(EntityPlayer p, int button) {
         if (!canInteractWith(p) || !TileFactoryGatewaySA.canConfigure(tile, p))
@@ -102,10 +104,12 @@ public class ContainerMultiControllerSA extends Container {
             section = button-50;
             page = productPage = 0;
             selected = "";
-        } else if ((button >= 0 && button < 16) || (button >= 40 && button < 48)) {
+        } else if ((button >= 0 && button < 16) || (button >= 40 && button < 48)
+                || (button >= THOUSAND_BASE && button < THOUSAND_BASE + 8)) {
             int line = n.getInteger("first") + button%4;
             if (!other.isEmpty() || line >= n.getInteger("start")+n.getInteger("length")) return false;
-            int step = button >= 40 ? (button < 44 ? -100 : 100) : new int[]{-1,1,-10,10}[button/4];
+            int magnitude = button >= THOUSAND_BASE ? 1000 : button >= 40 ? 100 : button >= 8 ? 10 : 1;
+            int step = button % 8 < 4 ? -magnitude : magnitude;
             tile.adjust(line, step);
         } else if (button==35 || button==36) productPage=Math.max(0,Math.min(n.getInteger("pages")-1,productPage+(button==35?-1:1)));
         else if (button == 16 || button == 17) {

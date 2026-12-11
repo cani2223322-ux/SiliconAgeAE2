@@ -151,6 +151,9 @@ public class GuiMultiControllerSA extends GuiContainer {
         center((page+1)+"/"+pages,x+19,y+3,33,MUTED);
         if(page+1<pages)button(next,">",x+54,y,17,16,false);
     }
+    private boolean thousandStep() {
+        return isCtrlKeyDown() && isShiftKeyDown();
+    }
     private void orders(NBTTagCompound n,int section) {
         label(tr("products"+section),163,60,190,GOLD);
         text(tr(!n.getBoolean("online")?"offline":n.getBoolean("leader")?"leader":"passive"),425,60,204,MUTED,1,true);
@@ -162,15 +165,17 @@ public class GuiMultiControllerSA extends GuiContainer {
             if(i>0)drawRect(col[i],80,col[i]+1,259,EDGE);
         }
         int first=n.getInteger("first"),end=n.getInteger("start")+n.getInteger("length");
+        boolean thousand = thousandStep();
+        int buttonWidth = thousand ? 30 : 15;
         for(int r=0;r<4 && first+r<end;r++){
             int l=first+r,y=107+38*r;
             drawRect(160,y,631,y+1,EDGE);
             productIcon(l,164,y+11);
             label(container.tile.productName(l),184,y+14,121,value(n,"available",l)>0?WHITE:MUTED);
             center(""+value(n,"stock",l),311,y+14,56,WHITE);
-            button(r,"-",372,y+8,15,20,false);
-            center(""+value(n,"keep",l),388,y+14,59,WHITE);
-            button(4+r,"+",448,y+8,15,20,false);
+            button(r,thousand ? "-1 000" : "-",372,y+8,buttonWidth,20,false);
+            center(""+value(n,"keep",l),373+buttonWidth,y+14,89-2*buttonWidth,WHITE);
+            button(4+r,thousand ? "+1 000" : "+",463-buttonWidth,y+8,buttonWidth,20,false);
             center(""+value(n,"orders",l),468,y+14,41,WHITE);
             center(""+value(n,"assigned",l),513,y+14,61,WHITE);
             center(""+value(n,"available",l),578,y+14,51,WHITE);
@@ -262,7 +267,7 @@ public class GuiMultiControllerSA extends GuiContainer {
             }
             else if(id==ORDERS || id==PLANTS)plants=id==PLANTS;
             else {
-                if(id<8)id+=isCtrlKeyDown()?40:isShiftKeyDown()?8:0;
+                if(id<8)id+=thousandStep()?ContainerMultiControllerSA.THOUSAND_BASE:isCtrlKeyDown()?40:isShiftKeyDown()?8:0;
                 mc.playerController.sendEnchantPacket(container.windowId,id);
             }
             return;
