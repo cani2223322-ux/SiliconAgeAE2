@@ -252,6 +252,7 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
         if (!run)
             return;
         IStorageGrid storage = grid().getCache(IStorageGrid.class);
+        boolean[] outputBlocked = new boolean[PRODUCTS.length];
         for (Member m : new ArrayList<Member>(g.members)) {
             TileFactoryGatewaySA t = reachable(m);
             if (t == null)
@@ -259,6 +260,8 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
             for (int l = 0; l < LINES; l++)
                 if (m.lots[l] != null)
                     settle(g, m, t, l, storage);
+            if (!m.detach && m.offset == 0)
+                t.exportStoredIngots(storage.getItemInventory(), outputBlocked);
             if (m.detach && m.idle() && jobs(t).release(m.key)) {
                 t.grouped(false);
                 g.members.remove(m);
@@ -270,6 +273,7 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
             if ((flags & 1 << l) == 0)
                 continue;
             allocate(g, l, g.orders[l] - g.assigned(l, true), true);
+            if (l < outputBlocked.length && outputBlocked[l]) continue;
             int shortage = g.keep[l] * unit(l) - meHas[l];
             if (shortage > 0) allocate(g, l, shortage - g.assigned(l, false), false);
         }

@@ -587,6 +587,18 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         return order[line] > 0 || keep[line] > meHas[line];
     }
 
+    /** Drain the public output only. Assigned lots have a separate receipt in the plant. */
+    void exportStoredIngots(IMEMonitor<IAEItemStack> items, boolean[] blocked) {
+        MachineSource source = new MachineSource(this);
+        for (int line = 0; line < blocked.length; line++) {
+            int ready = plant.meTake(line, Integer.MAX_VALUE, false);
+            if (ready <= 0) continue;
+            int accepted = putItems(items, lineItem(line), ready, source);
+            if (accepted > 0) plant.meTake(line, accepted, true);
+            if (accepted < ready) blocked[line] = true;
+        }
+    }
+
     static int putItems(IMEMonitor<IAEItemStack> items, ItemStack sample, int amount, MachineSource src) {
         if (amount <= 0) {
             return 0;
