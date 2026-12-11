@@ -590,13 +590,27 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     /** Drain the public output only. Assigned lots have a separate receipt in the plant. */
     void exportStoredIngots(IMEMonitor<IAEItemStack> items, boolean[] blocked) {
         MachineSource source = new MachineSource(this);
-        for (int line = 0; line < blocked.length; line++) {
+        for (int line = 0; line < lines(); line++) {
             int ready = plant.meTake(line, Integer.MAX_VALUE, false);
             if (ready <= 0) continue;
             int accepted = putItems(items, lineItem(line), ready, source);
             if (accepted > 0) plant.meTake(line, accepted, true);
             if (accepted < ready) blocked[line] = true;
         }
+    }
+
+    /** Export public tank contents above the plant's reserve. Lot receipts are separate. */
+    boolean exportStoredFluid(IMEMonitor<IAEFluidStack> fluids, int line, int limit) {
+        Fluid fluid = plant.meLineFluid(line);
+        if (fluid == null) return true;
+        int ready = plant.meTake(line, limit, false);
+        if (ready <= 0) return true;
+        if (fluids == null) return false;
+        IAEFluidStack stack = AEApi.instance().storage().createFluidStack(new FluidStack(fluid, ready));
+        IAEFluidStack left = fluids.injectItems(stack, Actionable.MODULATE, new MachineSource(this));
+        int accepted = ready - (left == null ? 0 : (int) left.getStackSize());
+        if (accepted > 0) plant.meTake(line, accepted, true);
+        return accepted == ready;
     }
 
     static int putItems(IMEMonitor<IAEItemStack> items, ItemStack sample, int amount, MachineSource src) {

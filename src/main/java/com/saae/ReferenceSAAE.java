@@ -4,7 +4,7 @@ public final class ReferenceSAAE {
 
     public static final String MODID = "SiliconAgeAE2";
     public static final String NAME = "Silicon Age: AE2 + EC2 Compatibility";
-    public static final String VERSION = "0.1.12";
+    public static final String VERSION = "0.1.13";
     /** Textures, lang: assets/siliconageae2/. */
     public static final String ASSETS = "siliconageae2";
     public static final String DEPS = "required-after:SiliconAge;required-after:appliedenergistics2;after:extracells";
