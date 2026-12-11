@@ -47,6 +47,9 @@ public class GuiMultiControllerSA extends GuiContainer {
     private static final int DISP_ZERO_BASE = 230;   // 230..233
     private static final int DISP_STOP_BASE = 240;   // 240..243
     private static final int DISP_DEL_BASE = 250;    // 250..253
+    private static final int DISP_AUTO_BASE = 260;   // 260..263
+    private static final int DISP_MAX_EDIT_BASE = 270; // 270..273
+    private static final int DISP_STOP_AUTO_BASE = 280; // 280..283
     // Modals
     private static final int MODAL_CLOSE = 300, MODAL_CONFIRM = 301, MODAL_PREV = 302, MODAL_NEXT = 303;
     private static final int MODAL_PICK_BASE = 310;  // 310..315
@@ -75,6 +78,7 @@ public class GuiMultiControllerSA extends GuiContainer {
     private List<PickCandidate> addCandidates = new ArrayList<PickCandidate>();
 
     private boolean drainModal;
+    private boolean modalForMax;
     private String drainFluid = "";
     private boolean drainInBuckets;
     private GuiTextField drainField;
@@ -82,6 +86,8 @@ public class GuiMultiControllerSA extends GuiContainer {
     private String confirmZeroFluid = "";
     private long confirmZeroTime;
     private final String[] visibleRuleFluids = new String[4];
+    private final int[] visibleRuleMax = new int[4];
+    private final Map<String, Integer> draftMaxBuckets = new HashMap<String, Integer>();
 
     private static final class PickCandidate {
         final String fluidName;
@@ -411,8 +417,8 @@ public class GuiMultiControllerSA extends GuiContainer {
                 541, 56, 90, 18,
                 CYAN, 0xd3143844, WHITE);
 
-        String[] headers = { "disposal.col.fluid", "stock", "disposal.col.max", "disposal.col.drain", "" };
-        int[] col = { 160, 304, 376, 488, 607, 631 };
+        String[] headers = { "disposal.col.fluid", "stock", "disposal.col.max", "disposal.col.auto", "disposal.col.drain", "" };
+        int[] col = { 160, 276, 344, 452, 504, 608, 631 };
         box(159, 79, 473, 181, false);
         for (int i = 0; i < headers.length; i++) {
             if (!headers[i].isEmpty()) {
@@ -425,13 +431,16 @@ public class GuiMultiControllerSA extends GuiContainer {
 
         NBTTagList rules = n.getTagList("dRules", 10);
         int first = n.getInteger("first");
-        for (int i = 0; i < 4; i++) visibleRuleFluids[i] = "";
+        for (int i = 0; i < 4; i++) {
+            visibleRuleFluids[i] = "";
+            visibleRuleMax[i] = 0;
+        }
 
         if (rules.tagCount() == 0) {
             center(tr("disposal.empty"), 164, 165, 462, MUTED);
         } else {
             boolean thousand = thousandStep();
-            int bw = thousand ? (!chemBuckets ? 24 : 30) : 15;
+            int bw = thousand ? (!chemBuckets ? 22 : 28) : 14;
             String minusLbl = thousand ? (!chemBuckets ? "-1M" : "-1 000") : "-";
             String plusLbl = thousand ? (!chemBuckets ? "+1M" : "+1 000") : "+";
 
@@ -446,9 +455,18 @@ public class GuiMultiControllerSA extends GuiContainer {
                 visibleRuleFluids[r] = fn;
                 long stock = rt.getLong("stock");
                 int maxB = rt.getInteger("max");
+                visibleRuleMax[r] = maxB;
+                boolean autoOn = rt.getBoolean("auto");
                 long drainOrd = rt.getLong("drain");
                 boolean toZero = rt.getBoolean("zero");
                 int keepFloor = rt.getInteger("keepFloor");
+
+                Integer draftObj = draftMaxBuckets.get(fn);
+                boolean hasDraft = draftObj != null && draftObj.intValue() != maxB;
+                if (draftObj != null && draftObj.intValue() == maxB) {
+                    draftMaxBuckets.remove(fn);
+                }
+                int shownMaxB = hasDraft ? draftObj.intValue() : maxB;
 
                 int y = 107 + 38 * r;
                 drawRect(160, y, 631, y + 1, EDGE);
@@ -456,37 +474,61 @@ public class GuiMultiControllerSA extends GuiContainer {
                 if (fl != null) {
                     GuiStyleSA.fluid(mc, fl, 164, y + 11, 16, 16);
                 }
-                label(fluidDisplayName(fn), 184, y + 14, 118, WHITE);
-                center(formatChem(stock, chemBuckets), 306, y + 14, 68, WHITE);
+                label(fluidDisplayName(fn), 183, y + 14, 91, WHITE);
+                center(formatChem(stock, chemBuckets), 278, y + 14, 64, WHITE);
 
-                // Max column
-                button(DISP_MINUS_BASE + r, minusLbl, 379, y + 8, bw, 20, false);
-                String maxText = maxB <= 0 ? tr("disposal.off") : formatChem((long) maxB * 1000L, chemBuckets);
-                boolean clampedByKeep = maxB > 0 && keepFloor > maxB;
-                center(maxText, 380 + bw, y + 14, 105 - 2 * bw, maxB <= 0 ? MUTED : (clampedByKeep ? GOLD : WHITE));
-                button(DISP_PLUS_BASE + r, plusLbl, 485 - bw, y + 8, bw, 20, false);
+                // Max column (local draft on -/+, click number to type directly)
+                button(DISP_MINUS_BASE + r, minusLbl, 347, y + 8, bw, 20, false);
+                int numX = 348 + bw;
+                int numW = 102 - 2 * bw;
+                if (hasDraft) {
+                    boxColored(numX, y + 8, numW, 20, GOLD, 0x992e2210);
+                }
+                String maxText = shownMaxB <= 0 ? tr("disposal.off") : formatChem((long) shownMaxB * 1000L, chemBuckets);
+                boolean clampedByKeep = !hasDraft && maxB > 0 && keepFloor > maxB;
+                int maxColor = hasDraft ? GOLD : (maxB <= 0 ? MUTED : (clampedByKeep ? GOLD : (autoOn ? WHITE : MUTED)));
+                center(maxText, numX + 1, y + 14, numW - 2, maxColor);
+                hits.add(new Hit(DISP_MAX_EDIT_BASE + r, numX, y + 8, numW, 20));
+                button(DISP_PLUS_BASE + r, plusLbl, 450 - bw, y + 8, bw, 20, false);
+
+                // Auto column: "Start/Apply" if draft pending, otherwise per-row "On / Off" toggle
+                if (hasDraft) {
+                    String applyLbl = shownMaxB > 0 ? tr("disposal.start.short") : tr("disposal.apply");
+                    accentButton(DISP_AUTO_BASE + r, applyLbl, 455, y + 8, 46, 20,
+                            GOLD, 0xd34a3010, GOLD);
+                } else if (maxB > 0) {
+                    if (autoOn) {
+                        accentButton(DISP_AUTO_BASE + r, tr("disposal.auto.on"), 455, y + 8, 46, 20,
+                                GREEN, 0xd3163b2a, GREEN);
+                    } else {
+                        button(DISP_AUTO_BASE + r, tr("disposal.auto.off"), 455, y + 8, 46, 20, false);
+                    }
+                } else {
+                    center("-", 455, y + 14, 46, MUTED);
+                }
 
                 // Drain column
                 long effectiveMaxMb = Math.max((long) maxB * 1000L, (long) keepFloor * 1000L);
-                long excess = (maxB > 0 && stock > effectiveMaxMb) ? (stock - effectiveMaxMb) : 0L;
+                long excess = (autoOn && maxB > 0 && stock > effectiveMaxMb) ? (stock - effectiveMaxMb) : 0L;
                 if (toZero || drainOrd > 0L) {
                     String prog = toZero ? tr("disposal.tozero") : ("-" + formatChem(drainOrd, chemBuckets));
-                    center(prog, 491, y + 14, 66, GOLD);
-                    accentButton(DISP_STOP_BASE + r, tr("disposal.stop"), 559, y + 8, 44, 20, RED, 0xd33d1a1a, RED);
+                    center(prog, 507, y + 14, 54, GOLD);
+                    accentButton(DISP_STOP_BASE + r, tr("disposal.stop"), 563, y + 8, 42, 20, RED, 0xd33d1a1a, RED);
                 } else if (enabled && excess > 0L) {
-                    center("-" + formatChem(excess, chemBuckets), 491, y + 14, 112, GOLD);
+                    center("-" + formatChem(excess, chemBuckets), 507, y + 14, 54, GOLD);
+                    accentButton(DISP_STOP_AUTO_BASE + r, tr("disposal.stop"), 563, y + 8, 42, 20, RED, 0xd33d1a1a, RED);
                 } else {
-                    button(DISP_DRAIN_BASE + r, tr("disposal.drain"), 491, y + 8, 66, 20, false);
+                    button(DISP_DRAIN_BASE + r, tr("disposal.drain"), 507, y + 8, 56, 20, false);
                     boolean confirming = fn.equals(confirmZeroFluid);
                     if (confirming) {
-                        accentButton(DISP_ZERO_BASE + r, tr("disposal.sure"), 560, y + 8, 44, 20, RED, 0xd34a1c1c, GOLD);
+                        accentButton(DISP_ZERO_BASE + r, tr("disposal.sure"), 566, y + 8, 39, 20, RED, 0xd34a1c1c, GOLD);
                     } else {
-                        button(DISP_ZERO_BASE + r, tr("disposal.zero"), 560, y + 8, 44, 20, false);
+                        button(DISP_ZERO_BASE + r, tr("disposal.zero"), 566, y + 8, 39, 20, false);
                     }
                 }
 
                 // Remove row button
-                button(DISP_DEL_BASE + r, "x", 610, y + 8, 18, 20, false);
+                button(DISP_DEL_BASE + r, "x", 611, y + 8, 17, 20, false);
             }
         }
 
@@ -651,7 +693,7 @@ public class GuiMultiControllerSA extends GuiContainer {
         drawRect(0, 0, W, H, 0xaa000000);
         int mx = 165, my = 68, mw = 310, mh = 208;
         boxColored(mx, my, mw, mh, CYAN, 0xee0f2228);
-        center(tr("disposal.drain.title"), mx + 6, my + 8, mw - 12, GOLD);
+        center(tr(modalForMax ? "disposal.max.title" : "disposal.drain.title"), mx + 6, my + 8, mw - 12, GOLD);
 
         // Fluid info header
         boxColored(mx + 14, my + 26, mw - 28, 30, EDGE, 0xff0a181e);
@@ -673,7 +715,12 @@ public class GuiMultiControllerSA extends GuiContainer {
         button(MODAL_UNIT_B, tr("unit.buckets"), mx + 236, my + 64, 60, 20, drainInBuckets);
 
         long mb = parsedDrainMb();
-        String conv = drainInBuckets ? ("= " + formatInt(mb) + " мБ") : ("= " + formatChem(mb, true) + " B");
+        String conv;
+        if (modalForMax && mb <= 0L) {
+            conv = "= " + tr("disposal.off");
+        } else {
+            conv = drainInBuckets ? ("= " + formatInt(mb) + " мБ") : ("= " + formatChem(mb, true) + " B");
+        }
         label(conv, mx + 16, my + 89, mw - 32, MUTED);
 
         // Step rows
@@ -688,8 +735,14 @@ public class GuiMultiControllerSA extends GuiContainer {
         }
 
         button(MODAL_CLOSE, tr("disposal.cancel"), mx + 14, my + mh - 32, 130, 22, false);
-        accentButton(MODAL_CONFIRM, tr("disposal.drain"), mx + mw - 144, my + mh - 32, 130, 22,
-                mb > 0 ? GOLD : EDGE, mb > 0 ? 0xd34a2e14 : 0xd31a2629, mb > 0 ? GOLD : MUTED);
+        if (modalForMax) {
+            String okLbl = mb > 0L ? tr("disposal.start") : tr("disposal.apply");
+            accentButton(MODAL_CONFIRM, okLbl, mx + mw - 144, my + mh - 32, 130, 22,
+                    mb > 0L ? GREEN : CYAN, mb > 0L ? 0xd3163b2a : 0xd3143844, mb > 0L ? GREEN : WHITE);
+        } else {
+            accentButton(MODAL_CONFIRM, tr("disposal.drain"), mx + mw - 144, my + mh - 32, 130, 22,
+                    mb > 0 ? GOLD : EDGE, mb > 0 ? 0xd34a2e14 : 0xd31a2629, mb > 0 ? GOLD : MUTED);
+        }
     }
 
     private long stockInSnapshot(NBTTagCompound n, String fn) {
@@ -720,8 +773,9 @@ public class GuiMultiControllerSA extends GuiContainer {
 
     private void adjustDrain(long delta) {
         long cur = parsedDrainRaw();
+        long min = modalForMax ? 0L : 1L;
         long max = drainInBuckets ? 1000000L : 1000000000L;
-        long next = Math.max(1L, Math.min(max, cur + delta));
+        long next = Math.max(min, Math.min(max, cur + delta));
         if (drainField != null) drainField.setText(Long.toString(next));
     }
 
@@ -843,16 +897,44 @@ public class GuiMultiControllerSA extends GuiContainer {
             } else if (id == DISP_ADD) {
                 openAddModal();
             } else if (id >= DISP_MINUS_BASE && id < DISP_MINUS_BASE + 4) {
-                String fn = visibleRuleFluids[id - DISP_MINUS_BASE];
+                int r = id - DISP_MINUS_BASE;
+                String fn = visibleRuleFluids[r];
                 if (!fn.isEmpty()) {
                     int mag = thousandStep() ? 1000 : isCtrlKeyDown() ? 100 : isShiftKeyDown() ? 10 : 1;
-                    DisposalActionSA.send(container.windowId, DisposalActionSA.ACT_ADJUST_MAX, fn, -mag);
+                    adjustDraftMax(fn, visibleRuleMax[r], -mag);
                 }
             } else if (id >= DISP_PLUS_BASE && id < DISP_PLUS_BASE + 4) {
-                String fn = visibleRuleFluids[id - DISP_PLUS_BASE];
+                int r = id - DISP_PLUS_BASE;
+                String fn = visibleRuleFluids[r];
                 if (!fn.isEmpty()) {
                     int mag = thousandStep() ? 1000 : isCtrlKeyDown() ? 100 : isShiftKeyDown() ? 10 : 1;
-                    DisposalActionSA.send(container.windowId, DisposalActionSA.ACT_ADJUST_MAX, fn, mag);
+                    adjustDraftMax(fn, visibleRuleMax[r], mag);
+                }
+            } else if (id >= DISP_MAX_EDIT_BASE && id < DISP_MAX_EDIT_BASE + 4) {
+                int r = id - DISP_MAX_EDIT_BASE;
+                String fn = visibleRuleFluids[r];
+                if (!fn.isEmpty()) {
+                    Integer draftObj = draftMaxBuckets.get(fn);
+                    int curB = draftObj != null ? draftObj.intValue() : visibleRuleMax[r];
+                    openMaxModal(fn, curB);
+                }
+            } else if (id >= DISP_AUTO_BASE && id < DISP_AUTO_BASE + 4) {
+                int r = id - DISP_AUTO_BASE;
+                String fn = visibleRuleFluids[r];
+                if (!fn.isEmpty()) {
+                    Integer draftObj = draftMaxBuckets.get(fn);
+                    if (draftObj != null && draftObj.intValue() != visibleRuleMax[r]) {
+                        int targetB = draftObj.intValue();
+                        draftMaxBuckets.remove(fn);
+                        DisposalActionSA.send(container.windowId, DisposalActionSA.ACT_SET_MAX, fn, targetB);
+                    } else if (visibleRuleMax[r] > 0) {
+                        DisposalActionSA.send(container.windowId, DisposalActionSA.ACT_TOGGLE_AUTO, fn, 0L);
+                    }
+                }
+            } else if (id >= DISP_STOP_AUTO_BASE && id < DISP_STOP_AUTO_BASE + 4) {
+                String fn = visibleRuleFluids[id - DISP_STOP_AUTO_BASE];
+                if (!fn.isEmpty()) {
+                    DisposalActionSA.send(container.windowId, DisposalActionSA.ACT_STOP_AUTO, fn, 0L);
                 }
             } else if (id >= DISP_DRAIN_BASE && id < DISP_DRAIN_BASE + 4) {
                 String fn = visibleRuleFluids[id - DISP_DRAIN_BASE];
@@ -876,6 +958,7 @@ public class GuiMultiControllerSA extends GuiContainer {
             } else if (id >= DISP_DEL_BASE && id < DISP_DEL_BASE + 4) {
                 String fn = visibleRuleFluids[id - DISP_DEL_BASE];
                 if (!fn.isEmpty()) {
+                    draftMaxBuckets.remove(fn);
                     DisposalActionSA.send(container.windowId, DisposalActionSA.ACT_REMOVE, fn, 0L);
                 }
             } else {
@@ -889,9 +972,21 @@ public class GuiMultiControllerSA extends GuiContainer {
         if (editor != null) editor.mouseClicked((int) sx, (int) sy, b);
     }
 
+    private void adjustDraftMax(String fn, int serverMaxB, int deltaB) {
+        Integer curObj = draftMaxBuckets.get(fn);
+        int cur = curObj != null ? curObj.intValue() : serverMaxB;
+        int next = Math.max(0, Math.min(1000000, cur + deltaB));
+        if (next == serverMaxB) {
+            draftMaxBuckets.remove(fn);
+        } else {
+            draftMaxBuckets.put(fn, Integer.valueOf(next));
+        }
+    }
+
     private void openAddModal() {
         addModal = true;
         drainModal = false;
+        modalForMax = false;
         addPage = 0;
         addSearch = new GuiTextField(fontRendererObj, 163, 76, 314, 12);
         addSearch.setMaxStringLength(32);
@@ -902,6 +997,7 @@ public class GuiMultiControllerSA extends GuiContainer {
 
     private void openDrainModal(String fn) {
         drainModal = true;
+        modalForMax = false;
         addModal = false;
         drainFluid = fn;
         drainInBuckets = chemBuckets;
@@ -911,6 +1007,37 @@ public class GuiMultiControllerSA extends GuiContainer {
         drainField.setTextColor(CYAN);
         drainField.setText(drainInBuckets ? "100" : "100000");
         drainField.setFocused(true);
+    }
+
+    private void openMaxModal(String fn, int currentBuckets) {
+        drainModal = true;
+        modalForMax = true;
+        addModal = false;
+        drainFluid = fn;
+        drainInBuckets = chemBuckets;
+        drainField = new GuiTextField(fontRendererObj, 183, 138, 156, 12);
+        drainField.setMaxStringLength(10);
+        drainField.setEnableBackgroundDrawing(false);
+        drainField.setTextColor(CYAN);
+        long initVal = drainInBuckets ? currentBuckets : (long) currentBuckets * 1000L;
+        drainField.setText(Long.toString(initVal));
+        drainField.setFocused(true);
+    }
+
+    private void submitNumberModal() {
+        long mb = parsedDrainMb();
+        if (modalForMax) {
+            int buckets = mb <= 0L ? 0 : (int) Math.max(1L, Math.min(1000000L, (mb + 500L) / 1000L));
+            draftMaxBuckets.remove(drainFluid);
+            DisposalActionSA.send(container.windowId, DisposalActionSA.ACT_SET_MAX, drainFluid, buckets);
+            drainModal = false;
+            modalForMax = false;
+            drainField = null;
+        } else if (mb > 0L) {
+            DisposalActionSA.send(container.windowId, DisposalActionSA.ACT_DRAIN, drainFluid, mb);
+            drainModal = false;
+            drainField = null;
+        }
     }
 
     private void handleModalHit(int id) {
@@ -936,15 +1063,17 @@ public class GuiMultiControllerSA extends GuiContainer {
         if (drainModal) {
             if (id == MODAL_CLOSE) {
                 drainModal = false;
+                modalForMax = false;
                 drainField = null;
             } else if (id == MODAL_UNIT_MB && drainInBuckets) {
                 long mb = parsedDrainMb();
                 drainInBuckets = false;
-                if (drainField != null) drainField.setText(Long.toString(Math.max(1L, mb)));
+                if (drainField != null) drainField.setText(Long.toString(modalForMax ? mb : Math.max(1L, mb)));
             } else if (id == MODAL_UNIT_B && !drainInBuckets) {
                 long mb = parsedDrainMb();
                 drainInBuckets = true;
-                if (drainField != null) drainField.setText(Long.toString(Math.max(1L, (mb + 999L) / 1000L)));
+                long b = mb <= 0L ? (modalForMax ? 0L : 1L) : Math.max(1L, (mb + 999L) / 1000L);
+                if (drainField != null) drainField.setText(Long.toString(b));
             } else if (id >= MODAL_STEP_PLUS && id < MODAL_STEP_PLUS + 4) {
                 long[] steps = drainInBuckets ? DRAIN_STEPS_B : DRAIN_STEPS_MB;
                 adjustDrain(steps[id - MODAL_STEP_PLUS]);
@@ -952,12 +1081,7 @@ public class GuiMultiControllerSA extends GuiContainer {
                 long[] steps = drainInBuckets ? DRAIN_STEPS_B : DRAIN_STEPS_MB;
                 adjustDrain(-steps[id - MODAL_STEP_MINUS]);
             } else if (id == MODAL_CONFIRM) {
-                long mb = parsedDrainMb();
-                if (mb > 0L) {
-                    DisposalActionSA.send(container.windowId, DisposalActionSA.ACT_DRAIN, drainFluid, mb);
-                    drainModal = false;
-                    drainField = null;
-                }
+                submitNumberModal();
             }
         }
     }
@@ -989,16 +1113,12 @@ public class GuiMultiControllerSA extends GuiContainer {
         if (drainModal) {
             if (key == Keyboard.KEY_ESCAPE) {
                 drainModal = false;
+                modalForMax = false;
                 drainField = null;
                 return;
             }
             if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) {
-                long mb = parsedDrainMb();
-                if (mb > 0L) {
-                    DisposalActionSA.send(container.windowId, DisposalActionSA.ACT_DRAIN, drainFluid, mb);
-                    drainModal = false;
-                    drainField = null;
-                }
+                submitNumberModal();
                 return;
             }
             if (drainField != null && drainField.isFocused()) {

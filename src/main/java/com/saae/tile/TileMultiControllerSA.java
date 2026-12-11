@@ -428,7 +428,7 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
             }
 
             // 2. Automatic upper threshold ("Maximum") with anti-loop floor from chemical "Keep"
-            if (r.maxBuckets > 0 && curStock > 0L) {
+            if (r.autoEnabled && r.maxBuckets > 0 && curStock > 0L) {
                 long floorMb = (long) keepFloorBuckets(g, r.fluid) * 1000L;
                 long effectiveMaxMb = Math.max((long) r.maxBuckets * 1000L, floorMb);
                 if (curStock > effectiveMaxMb) {
@@ -578,6 +578,7 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
                 rt.setString("fluid", r.fluid);
                 rt.setLong("stock", fluidStockMb(storage, r.fluid));
                 rt.setInteger("max", r.maxBuckets);
+                rt.setBoolean("auto", r.autoEnabled);
                 rt.setLong("drain", r.drainOrder);
                 rt.setBoolean("zero", r.drainToZero);
                 rt.setInteger("keepFloor", keepFloorBuckets(g, r.fluid));
@@ -709,7 +710,38 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
         Group g = group();
         DisposalRule r = g.ruleFor(fluidName);
         if (r == null) return;
-        r.maxBuckets = Math.max(0, Math.min(100000, r.maxBuckets + stepBuckets));
+        r.maxBuckets = Math.max(0, Math.min(1000000, r.maxBuckets + stepBuckets));
+        if (r.maxBuckets == 0) {
+            r.autoEnabled = false;
+        }
+        FactoryGroupsSA.get().markDirty();
+    }
+
+    public void setDisposalMax(String fluidName, int maxBuckets, boolean enableAuto) {
+        if (!active() || fluidName == null || fluidName.isEmpty()) return;
+        Group g = group();
+        DisposalRule r = g.ruleFor(fluidName);
+        if (r == null) return;
+        r.maxBuckets = Math.max(0, Math.min(1000000, maxBuckets));
+        r.autoEnabled = r.maxBuckets > 0 && enableAuto;
+        FactoryGroupsSA.get().markDirty();
+    }
+
+    public void toggleDisposalAuto(String fluidName) {
+        if (!active() || fluidName == null || fluidName.isEmpty()) return;
+        Group g = group();
+        DisposalRule r = g.ruleFor(fluidName);
+        if (r == null || r.maxBuckets <= 0) return;
+        r.autoEnabled = !r.autoEnabled;
+        FactoryGroupsSA.get().markDirty();
+    }
+
+    public void setDisposalAuto(String fluidName, boolean enabled) {
+        if (!active() || fluidName == null || fluidName.isEmpty()) return;
+        Group g = group();
+        DisposalRule r = g.ruleFor(fluidName);
+        if (r == null) return;
+        r.autoEnabled = r.maxBuckets > 0 && enabled;
         FactoryGroupsSA.get().markDirty();
     }
 

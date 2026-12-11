@@ -130,6 +130,7 @@ public class FactoryGroupsSA extends WorldSavedData {
     static final class DisposalRule {
         String fluid = "";
         int maxBuckets;
+        boolean autoEnabled;
         long drainOrder;
         boolean drainToZero;
 
@@ -141,6 +142,7 @@ public class FactoryGroupsSA extends WorldSavedData {
             NBTTagCompound n = new NBTTagCompound();
             n.setString("fluid", fluid);
             n.setInteger("max", maxBuckets);
+            n.setBoolean("auto", autoEnabled);
             n.setLong("drain", drainOrder);
             n.setBoolean("zero", drainToZero);
             return n;
@@ -148,7 +150,8 @@ public class FactoryGroupsSA extends WorldSavedData {
 
         static DisposalRule load(NBTTagCompound n) {
             DisposalRule r = new DisposalRule(n.getString("fluid"));
-            r.maxBuckets = Math.max(0, Math.min(100000, n.getInteger("max")));
+            r.maxBuckets = Math.max(0, Math.min(1000000, n.getInteger("max")));
+            r.autoEnabled = n.hasKey("auto") ? n.getBoolean("auto") : (r.maxBuckets > 0);
             r.drainOrder = Math.max(0L, n.getLong("drain"));
             r.drainToZero = n.getBoolean("zero");
             return r;

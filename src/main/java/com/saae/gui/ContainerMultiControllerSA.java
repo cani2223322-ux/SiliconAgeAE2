@@ -56,6 +56,15 @@ public class ContainerMultiControllerSA extends Container {
             case DisposalActionSA.ACT_STOP_DRAIN:
                 tile.stopDisposalDrain(msg.fluid);
                 break;
+            case DisposalActionSA.ACT_SET_MAX:
+                tile.setDisposalMax(msg.fluid, (int) msg.amount, msg.amount > 0L);
+                break;
+            case DisposalActionSA.ACT_TOGGLE_AUTO:
+                tile.toggleDisposalAuto(msg.fluid);
+                break;
+            case DisposalActionSA.ACT_STOP_AUTO:
+                tile.setDisposalAuto(msg.fluid, false);
+                break;
             default:
                 return;
         }
