@@ -6,11 +6,33 @@ import com.saae.init.ModSAAE;
 import com.saae.tile.TileEncoderSA;
 import com.saae.tile.TilePatternInterfaceSA;
 
+import appeng.api.AEApi;
+import appeng.api.parts.IPart;
+import appeng.api.parts.IPartHost;
+import appeng.api.parts.IPartItem;
+import cpw.mods.fml.common.event.FMLInitializationEvent;
+import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.util.ForgeDirection;
 
 public class ClientProxySAAE extends CommonProxySAAE {
+
+    @Override
+    public void preInit(FMLPreInitializationEvent e) {
+        super.preInit(e);
+        MinecraftForge.EVENT_BUS.register(new com.saae.part.PartFluidTerminalSA.TextureHooks());
+    }
+
+    @Override
+    public void init(FMLInitializationEvent e) {
+        super.init(e);
+        if (ModSAAE.fluidTerminal instanceof IPartItem) {
+            AEApi.instance().partHelper().setItemBusRenderer((IPartItem) ModSAAE.fluidTerminal);
+        }
+    }
 
     @Override
     public Object getClientGuiElement(int id, EntityPlayer p, World w, int x, int y, int z) {
@@ -25,6 +47,12 @@ public class ClientProxySAAE extends CommonProxySAAE {
         if ((id == ModSAAE.GUI_GATEWAY || id == ModSAAE.GUI_GATEWAY_ORES) && te instanceof com.saae.tile.TileFactoryGatewaySA) {
             return new com.saae.gui.GuiFactoryGatewaySA(p.inventory, (com.saae.tile.TileFactoryGatewaySA) te,
                     id == ModSAAE.GUI_GATEWAY_ORES);
+        }
+        if (id >= ModSAAE.GUI_FLUID_TERMINAL && id < ModSAAE.GUI_FLUID_TERMINAL + 6 && te instanceof IPartHost) {
+            IPart part = ((IPartHost) te).getPart(ForgeDirection.getOrientation(id - ModSAAE.GUI_FLUID_TERMINAL));
+            if (part instanceof com.saae.part.PartFluidTerminalSA) {
+                return new com.saae.gui.GuiFluidTerminalSA(p.inventory, (com.saae.part.PartFluidTerminalSA) part);
+            }
         }
         return null;
     }

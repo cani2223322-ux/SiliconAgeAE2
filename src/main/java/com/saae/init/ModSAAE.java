@@ -20,7 +20,8 @@ import net.minecraftforge.oredict.ShapedOreRecipe;
 /** The addon's blocks, items, tile entities, screens' ids and recipes. */
 public final class ModSAAE {
 
-    public static final int GUI_INTERFACE = 0, GUI_ENCODER = 1, GUI_GATEWAY = 2, GUI_GATEWAY_ORES = 3, GUI_MULTI = 4;
+    public static final int GUI_INTERFACE = 0, GUI_ENCODER = 1, GUI_GATEWAY = 2, GUI_GATEWAY_ORES = 3, GUI_MULTI = 4,
+            GUI_FLUID_TERMINAL = 10;
 
     public static final CreativeTabs TAB = new CreativeTabs(ReferenceSAAE.ASSETS) {
         @Override
@@ -34,6 +35,7 @@ public final class ModSAAE {
     public static Item fluidPattern;
     public static Block gateway, multiController;
     public static Item drop;
+    public static Item fluidTerminal;
 
     private ModSAAE() {
     }
@@ -55,6 +57,8 @@ public final class ModSAAE {
         GameRegistry.registerBlock(gateway, ItemBlockTipSAAE.class, "gateway");
         GameRegistry.registerItem(drop, "drop");
         GameRegistry.registerTileEntity(com.saae.tile.TileFactoryGatewaySA.class, ReferenceSAAE.MODID + ".gateway");
+        fluidTerminal = new com.saae.part.ItemFluidTerminalSA();
+        GameRegistry.registerItem(fluidTerminal, "fluidTerminal");
     }
 
     /**
@@ -79,5 +83,14 @@ public final class ModSAAE {
                 "IEI", "LGL", "IEI", 'I', "ingotIron", 'E', eng, 'L', logic, 'G', gateway));
         GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(gateway),
                 "ILI", "BMB", "IEI", 'I', "ingotIron", 'L', logic, 'B', bucket, 'M', meInterface, 'E', eng));
+        ItemStack meTerminal = AEApi.instance().definitions().parts().terminal().maybeStack(1).orNull();
+        if (meTerminal != null && com.sc.init.ModBlocks.tankSC != null && com.sc.init.ModItems.siliconMaterial != null) {
+            ItemStack steel = com.sc.init.ModItems.ingot.stackOf(com.sc.util.Material.STEEL);
+            ItemStack tank = new ItemStack(com.sc.init.ModBlocks.tankSC, 1, 0);
+            ItemStack transistor = com.sc.init.ModItems.siliconMaterial.stackOf(com.sc.util.SiliconMaterial.TRANSISTOR);
+            GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(fluidTerminal),
+                    "SBS", "LTK", "SES",
+                    'S', steel, 'B', tank, 'L', logic, 'T', meTerminal, 'K', transistor, 'E', eng));
+        }
     }
 }

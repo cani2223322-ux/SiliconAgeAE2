@@ -48,6 +48,7 @@ public final class SelfTestSAAE {
             coreRecipes();
             insertion();
             gateway();
+            fluidTerminal();
         } catch (Throwable t) {
             failed++;
             System.out.println("[SAAE-TEST] FAIL crashed: " + t);
@@ -321,6 +322,51 @@ public final class SelfTestSAAE {
         check(offers.size() == 4 && offers.contains(recipe) && gateway.pushPattern(recipe, null)
                 && gateway.order(titanium) == 2 && gateway.keep(titanium) == 18, "restoring the furnace returns the recipe and preserves stock target");
     }
+    private static void fluidTerminal() {
+        check(ModSAAE.fluidTerminal instanceof appeng.api.parts.IPartItem,
+                "ME Fluid Terminal item is registered as an AE2 IPartItem");
+        appeng.api.parts.IPart part = ((appeng.api.parts.IPartItem) ModSAAE.fluidTerminal)
+                .createPartFromItemStack(new ItemStack(ModSAAE.fluidTerminal));
+        check(part instanceof com.saae.part.PartFluidTerminalSA,
+                "ME Fluid Terminal creates PartFluidTerminalSA");
+        com.saae.part.PartFluidTerminalSA term = (com.saae.part.PartFluidTerminalSA) part;
+        term.sortBy = com.saae.part.PartFluidTerminalSA.SORT_NAME;
+        term.sortAsc = true;
+        term.viewMode = com.saae.part.PartFluidTerminalSA.VIEW_CRAFTABLE;
+        term.typeMode = com.saae.part.PartFluidTerminalSA.TYPE_GAS;
+        term.showBuckets = true;
+        term.fillMode = false;
+        net.minecraft.nbt.NBTTagCompound tag = new net.minecraft.nbt.NBTTagCompound();
+        term.writeToNBT(tag);
+        com.saae.part.PartFluidTerminalSA restored = new com.saae.part.PartFluidTerminalSA(
+                new ItemStack(ModSAAE.fluidTerminal));
+        restored.readFromNBT(tag);
+        check(restored.sortBy == com.saae.part.PartFluidTerminalSA.SORT_NAME
+                        && restored.sortAsc
+                        && restored.viewMode == com.saae.part.PartFluidTerminalSA.VIEW_CRAFTABLE
+                        && restored.typeMode == com.saae.part.PartFluidTerminalSA.TYPE_GAS
+                        && restored.showBuckets
+                        && !restored.fillMode,
+                "ME Fluid Terminal settings survive NBT round-trip");
+        ItemStack bucket = new ItemStack(Items.bucket);
+        ItemStack singularTank = new ItemStack(com.sc.init.ModBlocks.tankSC, 1, 4);
+        check(com.saae.part.FluidContainerHelperSA.isContainer(bucket)
+                        && com.saae.part.FluidContainerHelperSA.isContainer(singularTank)
+                        && !com.saae.part.FluidContainerHelperSA.isContainer(new ItemStack(Items.coal)),
+                "FluidContainerHelper recognizes buckets and SiliconAge portable tanks");
+        boolean foundRecipe = false;
+        for (Object r : net.minecraft.item.crafting.CraftingManager.getInstance().getRecipeList()) {
+            if (r instanceof net.minecraft.item.crafting.IRecipe) {
+                ItemStack out = ((net.minecraft.item.crafting.IRecipe) r).getRecipeOutput();
+                if (out != null && out.getItem() == ModSAAE.fluidTerminal) {
+                    foundRecipe = true;
+                    break;
+                }
+            }
+        }
+        check(foundRecipe, "ME Fluid Terminal mixed AE2+SiliconAge crafting recipe is registered");
+    }
+
     private static void insertion() {
         InventoryBasic inv = new InventoryBasic("t", false, 3);
         ItemStack coal = new ItemStack(Items.coal, 100);
