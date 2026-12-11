@@ -210,11 +210,13 @@ public class PartFluidTerminalSA implements IPart, IGridBlock, IGridHost, IActio
         rh.setTexture(b);
         rh.renderBlock(x, y, z, renderer);
 
-        // Front slim plate: skip SOUTH in renderBlock when active so the emissive face has no z-fighting
+        // Front slim plate: skip this.side (world-space front face) in renderBlock when active to avoid z-fighting
         rh.setBounds(2.0F, 2.0F, 14.0F, 14.0F, 14.0F, 16.0F);
         rh.setTexture(s, s, b, f, s, s);
         if (active && iconOn != null) {
-            rh.setFacesToRender(EnumSet.complementOf(EnumSet.of(ForgeDirection.SOUTH)));
+            if (side != null && side != ForgeDirection.UNKNOWN) {
+                rh.setFacesToRender(EnumSet.complementOf(EnumSet.of(side)));
+            }
             rh.renderBlock(x, y, z, renderer);
             rh.setFacesToRender(EnumSet.allOf(ForgeDirection.class));
 

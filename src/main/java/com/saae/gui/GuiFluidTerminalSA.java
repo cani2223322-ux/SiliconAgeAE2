@@ -65,7 +65,7 @@ public class GuiFluidTerminalSA extends GuiContainer {
 
     // Right-center inspector panel
     private static final int INSP_X = 198, INSP_Y = 40, INSP_W = 90, INSP_H = 110;
-    private static final int ORDER_BTN_X = 204, ORDER_BTN_Y = 126, ORDER_BTN_W = 78, ORDER_BTN_H = 18;
+    private static final int ORDER_BTN_X = 204, ORDER_BTN_Y = 129, ORDER_BTN_W = 78, ORDER_BTN_H = 17;
 
     // Right container I/O column
     private static final int IO_X = 292, IO_Y = 40, IO_W = 44, IO_H = 110;
@@ -445,9 +445,9 @@ public class GuiFluidTerminalSA extends GuiContainer {
         drawFilterPill(gx + F_SORT_X, by, F_SORT_W, bh, sortLbl,
                 false, !hasModal() && hit(mx, my, gx + F_SORT_X, by, F_SORT_W, bh), COL_CYAN);
 
-        String dirLbl = container.clientSortAsc ? "\u2191" : "\u2193";
-        drawFilterPill(gx + F_DIR_X, by, F_DIR_W, bh, dirLbl,
+        drawFilterPill(gx + F_DIR_X, by, F_DIR_W, bh, "",
                 false, !hasModal() && hit(mx, my, gx + F_DIR_X, by, F_DIR_W, bh), COL_CYAN);
+        drawSmallArrow(gx + F_DIR_X + 4, by + 3, !container.clientSortAsc, COL_CYAN);
 
         String unitLbl = LangSAAE.tr(container.clientShowBuckets ? "saae.fterm.unit.b" : "saae.fterm.unit.mb");
         drawFilterPill(gx + F_UNIT_X, by, F_UNIT_W, bh, unitLbl,
@@ -616,7 +616,7 @@ public class GuiFluidTerminalSA extends GuiContainer {
         boolean gas = f != null && f.isGaseous();
 
         // Large 24x24 icon frame
-        int picX = ix + (INSP_W - 24) / 2, picY = iy + 6;
+        int picX = ix + (INSP_W - 24) / 2, picY = iy + 4;
         drawRect(picX - 2, picY - 2, picX + 26, picY + 26, 0xFF0A141A);
         if (f != null) {
             GuiStyleSA.fluid(mc, f, picX, picY, 24, 24);
@@ -625,31 +625,31 @@ public class GuiFluidTerminalSA extends GuiContainer {
 
         // Name + type
         String kind = LangSAAE.tr(gas ? "saae.fterm.kind.gas" : "saae.fterm.kind.liquid");
-        drawText(displayName(sel.fluidName), ix + 4, iy + 36, INSP_W - 8, COL_WHITE, 0.88F, true);
-        drawText("(" + kind + ")", ix + 4, iy + 46, INSP_W - 8, gas ? COL_GAS_FG : COL_LIQ_FG, 0.72F, true);
+        drawText(displayName(sel.fluidName), ix + 4, iy + 32, INSP_W - 8, COL_WHITE, 0.86F, true);
+        drawText("(" + kind + ")", ix + 4, iy + 41, INSP_W - 8, gas ? COL_GAS_FG : COL_LIQ_FG, 0.72F, true);
 
         // Divider
-        drawRect(ix + 5, iy + 56, ix + INSP_W - 5, iy + 57, 0xFF244450);
+        drawRect(ix + 5, iy + 51, ix + INSP_W - 5, iy + 52, 0xFF244450);
 
         // Exact volume in mB and Buckets
         drawText(LangSAAE.tr("saae.fterm.insp.me") + " " + formatExactMb(sel.amount) + " mB",
-                ix + 4, iy + 60, INSP_W - 8, COL_WHITE, 0.74F, false);
+                ix + 4, iy + 55, INSP_W - 8, COL_WHITE, 0.74F, false);
         drawText(LangSAAE.tr("saae.fterm.insp.buckets") + " " + formatBuckets(sel.amount),
-                ix + 4, iy + 70, INSP_W - 8, COL_GOLD, 0.74F, false);
+                ix + 4, iy + 65, INSP_W - 8, COL_GOLD, 0.74F, false);
 
         // Autocraft / active crafting status
         if (sel.crafting > 0) {
             drawText(LangSAAE.tr("saae.fterm.insp.working", formatCompactCellAmount(sel.crafting)),
-                    ix + 4, iy + 80, INSP_W - 8, COL_GREEN, 0.72F, false);
+                    ix + 4, iy + 75, INSP_W - 8, COL_GREEN, 0.72F, false);
         } else if (sel.craftable) {
             drawText(LangSAAE.tr("saae.fterm.insp.craft.yes"),
-                    ix + 4, iy + 80, INSP_W - 8, COL_GREEN, 0.72F, false);
+                    ix + 4, iy + 75, INSP_W - 8, COL_GREEN, 0.72F, false);
         } else {
             drawText(LangSAAE.tr("saae.fterm.insp.craft.no"),
-                    ix + 4, iy + 80, INSP_W - 8, COL_MUTED, 0.72F, false);
+                    ix + 4, iy + 75, INSP_W - 8, COL_MUTED, 0.72F, false);
         }
 
-        // Order button at bottom of inspector
+        // Order button at bottom of inspector (clear gap below status line)
         int bx = gx + ORDER_BTN_X, by = gy + ORDER_BTN_Y;
         boolean canOrder = sel.craftable;
         boolean hov = canOrder && !hasModal() && hit(mx, my, bx, by, ORDER_BTN_W, ORDER_BTN_H);
@@ -657,7 +657,7 @@ public class GuiFluidTerminalSA extends GuiContainer {
         int border = canOrder ? (hov ? COL_GOLD : COL_CYAN) : 0xFF2B3A42;
         drawRect(bx, by, bx + ORDER_BTN_W, by + ORDER_BTN_H, bg);
         drawHollowRect(bx, by, ORDER_BTN_W, ORDER_BTN_H, border);
-        drawText(LangSAAE.tr("saae.fterm.order"), bx + 2, by + 5, ORDER_BTN_W - 4,
+        drawText(LangSAAE.tr("saae.fterm.order"), bx + 2, by + 4, ORDER_BTN_W - 4,
                 canOrder ? (hov ? COL_GOLD : COL_WHITE) : 0xFF5C6C74, 0.86F, true);
     }
 
@@ -675,14 +675,18 @@ public class GuiFluidTerminalSA extends GuiContainer {
         drawRect(ax, gy + 74, ax + 2, gy + 80, arrowCol);
         drawRect(ax, gy + 101, ax + 2, gy + 107, arrowCol);
 
-        // Mode toggle button: "Залить ↓" / "Слить ↑"
+        // Mode toggle button: high-contrast "Залить" / "Слить" + pixel arrow
         int bx = gx + MODE_BTN_X, by = gy + MODE_BTN_Y;
         boolean hov = !hasModal() && hit(mx, my, bx, by, MODE_BTN_W, MODE_BTN_H);
         int accent = container.clientFillMode ? COL_CYAN : COL_GOLD;
-        drawRect(bx, by, bx + MODE_BTN_W, by + MODE_BTN_H, hov ? 0xFF214A58 : 0xFF15303A);
+        int bg = container.clientFillMode
+                ? (hov ? 0xFF246678 : 0xFF184D5C)
+                : (hov ? 0xFF6B4C1D : 0xFF4F3815);
+        drawRect(bx, by, bx + MODE_BTN_W, by + MODE_BTN_H, bg);
         drawHollowRect(bx, by, MODE_BTN_W, MODE_BTN_H, accent);
         String lbl = LangSAAE.tr(container.clientFillMode ? "saae.fterm.btn.fill" : "saae.fterm.btn.drain");
-        drawText(lbl, bx + 2, by + 5, MODE_BTN_W - 4, accent, 0.72F, true);
+        drawText(lbl, bx + 2, by + 4, MODE_BTN_W - 11, COL_WHITE, 0.74F, true);
+        drawSmallArrow(bx + MODE_BTN_W - 9, by + 5, container.clientFillMode, accent);
 
         // Small tank/bucket readout below output slot
         ItemStack out = container.getSlot(1).getStack();
@@ -712,10 +716,10 @@ public class GuiFluidTerminalSA extends GuiContainer {
         drawRect(hx + 4, hy + 15, hx + HELP_W - 4, hy + 16, 0xFF244450);
 
         drawText(LangSAAE.tr("saae.fterm.help.title"), hx + 5, hy + 19, HELP_W - 10, COL_WHITE, 0.78F, false);
-        drawText(LangSAAE.tr("saae.fterm.help.1"), hx + 5, hy + 31, HELP_W - 10, COL_MUTED, 0.72F, false);
-        drawText(LangSAAE.tr("saae.fterm.help.2"), hx + 5, hy + 42, HELP_W - 10, COL_MUTED, 0.72F, false);
-        drawText(LangSAAE.tr("saae.fterm.help.3"), hx + 5, hy + 53, HELP_W - 10, COL_MUTED, 0.72F, false);
-        drawText(LangSAAE.tr("saae.fterm.help.4"), hx + 5, hy + 64, HELP_W - 10, COL_MUTED, 0.72F, false);
+        drawText(LangSAAE.tr("saae.fterm.help.1"), hx + 5, hy + 30, HELP_W - 10, COL_MUTED, 0.72F, false);
+        drawText(LangSAAE.tr("saae.fterm.help.2"), hx + 5, hy + 41, HELP_W - 10, COL_MUTED, 0.72F, false);
+        drawText(LangSAAE.tr("saae.fterm.help.3"), hx + 5, hy + 52, HELP_W - 10, COL_MUTED, 0.72F, false);
+        drawText(LangSAAE.tr("saae.fterm.help.4"), hx + 5, hy + 63, HELP_W - 10, COL_MUTED, 0.72F, false);
     }
 
     @Override
@@ -1489,10 +1493,27 @@ public class GuiFluidTerminalSA extends GuiContainer {
         drawText(label, x + 1, y + 4, w - 2, COL_WHITE, 0.8F, true);
     }
 
+    private void drawSmallArrow(int x, int y, boolean down, int col) {
+        drawRect(x + 2, y, x + 4, y + 7, col);
+        if (down) {
+            drawRect(x, y + 4, x + 6, y + 5, col);
+            drawRect(x + 1, y + 5, x + 5, y + 6, col);
+            drawRect(x + 2, y + 6, x + 4, y + 7, col);
+        } else {
+            drawRect(x + 2, y, x + 4, y + 1, col);
+            drawRect(x + 1, y + 1, x + 5, y + 2, col);
+            drawRect(x, y + 2, x + 6, y + 3, col);
+        }
+    }
+
     /** Draws crisp text using SGFont when available, clamped cleanly into `maxW`. */
     private void drawText(String s, int x, int y, int maxW, int color, float size, boolean centered) {
         if (s == null || s.isEmpty()) {
             return;
+        }
+        // SGFont uses the alpha byte; ensure opaque alpha for 24-bit colors like GuiStyleSA.LABEL (0x404040).
+        if ((color & 0xFF000000) == 0) {
+            color |= 0xFF000000;
         }
         float w = fontRendererObj.getStringWidth(s);
         boolean smooth = false;
