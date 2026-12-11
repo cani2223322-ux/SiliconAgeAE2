@@ -150,6 +150,12 @@ saae.multi.managed=Orders at multicontroller
 saae.multi.upgrade=Update SiliconAge for production lot tracking.
 
 saae.multi.units=Fluids: stock and orders in mB, target in buckets
+saae.multi.unit.mb=mB
+saae.multi.unit.buckets=Buckets
+saae.multi.units.mb=Units: mB (all columns: stock, keep, order, active)
+saae.multi.units.buckets=Units: buckets (all columns: stock, keep, order, active)
+saae.multi.step.mb=Click ±1 000    Shift ±10 000    Ctrl ±100 000    Ctrl + Shift ±1 000 000 mB
+saae.multi.step.buckets=Click ±1    Shift ±10    Ctrl ±100    Ctrl + Shift ±1 000 buckets
 saae.multi.sections=Sections
 saae.multi.family0=Ore processing plants
 saae.multi.family1=Chemical plants

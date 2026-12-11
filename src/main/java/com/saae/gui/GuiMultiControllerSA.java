@@ -21,7 +21,8 @@ import org.lwjgl.opengl.GL11;
 public class GuiMultiControllerSA extends GuiContainer {
     private static final int W=640, H=350, WHITE=0xffe6f4f3, MUTED=0xff9ec7c3,
         GOLD=0xffffb348, GREEN=0xff88d692, RED=0xffe89e85, EDGE=0xff376663;
-    private static final int ORDERS=100, PLANTS=101, BACK=102, RENAME=103;
+    private static final int ORDERS=100, PLANTS=101, BACK=102, RENAME=103, UNIT_MB=104, UNIT_BUCKETS=105;
+    private static boolean chemBuckets = false; // default to mB to match the ME Fluid Terminal
     private final ContainerMultiControllerSA container;
     private final List<Hit> hits = new ArrayList<Hit>();
     private boolean plants;
@@ -154,9 +155,32 @@ public class GuiMultiControllerSA extends GuiContainer {
     private boolean thousandStep() {
         return isCtrlKeyDown() && isShiftKeyDown();
     }
+    private static String formatInt(long v) {
+        String s = Long.toString(Math.abs(v));
+        StringBuilder sb = new StringBuilder();
+        int len = s.length();
+        for (int i = 0; i < len; i++) {
+            if (i > 0 && (len - i) % 3 == 0) sb.append(' ');
+            sb.append(s.charAt(i));
+        }
+        return (v < 0 ? "-" : "") + sb.toString();
+    }
+    private static String formatChem(long mb, boolean buckets) {
+        if (!buckets) return formatInt(mb);
+        long whole = mb / 1000L;
+        long rem = Math.abs(mb % 1000L);
+        if (rem == 0) return formatInt(whole);
+        long tenths = rem / 100L;
+        return tenths == 0 ? formatInt(whole) : (formatInt(whole) + "." + tenths);
+    }
     private void orders(NBTTagCompound n,int section) {
-        label(tr("products"+section),163,60,190,GOLD);
-        text(tr(!n.getBoolean("online")?"offline":n.getBoolean("leader")?"leader":"passive"),425,60,204,MUTED,1,true);
+        boolean chem = section == 1;
+        label(tr("products"+section),163,60,152,GOLD);
+        if (chem) {
+            button(UNIT_MB,tr("unit.mb"),320,56,44,18,!chemBuckets);
+            button(UNIT_BUCKETS,tr("unit.buckets"),367,56,64,18,chemBuckets);
+        }
+        text(tr(!n.getBoolean("online")?"offline":n.getBoolean("leader")?"leader":"passive"),440,60,190,MUTED,1,true);
         String[] keys={"product","stock","keep","cpu","work","plants"};
         int[] col={160,309,369,466,511,576,631};
         box(159,79,473,181,false);
@@ -166,22 +190,29 @@ public class GuiMultiControllerSA extends GuiContainer {
         }
         int first=n.getInteger("first"),end=n.getInteger("start")+n.getInteger("length");
         boolean thousand = thousandStep();
-        int buttonWidth = thousand ? 30 : 15;
+        int buttonWidth = thousand ? (chem && !chemBuckets ? 24 : 30) : 15;
+        String minusLbl = thousand ? (chem && !chemBuckets ? "-1M" : "-1 000") : "-";
+        String plusLbl = thousand ? (chem && !chemBuckets ? "+1M" : "+1 000") : "+";
         for(int r=0;r<4 && first+r<end;r++){
             int l=first+r,y=107+38*r;
             drawRect(160,y,631,y+1,EDGE);
             productIcon(l,164,y+11);
             label(container.tile.productName(l),184,y+14,121,value(n,"available",l)>0?WHITE:MUTED);
-            center(""+value(n,"stock",l),311,y+14,56,WHITE);
-            button(r,thousand ? "-1 000" : "-",372,y+8,buttonWidth,20,false);
-            center(""+value(n,"keep",l),373+buttonWidth,y+14,89-2*buttonWidth,WHITE);
-            button(4+r,thousand ? "+1 000" : "+",463-buttonWidth,y+8,buttonWidth,20,false);
-            center(""+value(n,"orders",l),468,y+14,41,WHITE);
-            center(""+value(n,"assigned",l),513,y+14,61,WHITE);
+            long st = value(n,"stock",l), kp = value(n,"keep",l), ord = value(n,"orders",l), asg = value(n,"assigned",l);
+            center(chem ? formatChem(st, chemBuckets) : ""+st,311,y+14,56,WHITE);
+            button(r,minusLbl,372,y+8,buttonWidth,20,false);
+            center(chem ? formatChem(kp * 1000L, chemBuckets) : ""+kp,373+buttonWidth,y+14,89-2*buttonWidth,WHITE);
+            button(4+r,plusLbl,463-buttonWidth,y+8,buttonWidth,20,false);
+            center(chem ? formatChem(ord, chemBuckets) : ""+ord,468,y+14,41,WHITE);
+            center(chem ? formatChem(asg, chemBuckets) : ""+asg,513,y+14,61,WHITE);
             center(""+value(n,"available",l),578,y+14,51,WHITE);
         }
-        if(section==1)label(tr("units"),163,265,350,MUTED);
-        label(tr("step"),163,296,350,MUTED);
+        if(chem) {
+            label(tr(chemBuckets ? "units.buckets" : "units.mb"),163,265,380,MUTED);
+            label(tr(chemBuckets ? "step.buckets" : "step.mb"),163,296,380,MUTED);
+        } else {
+            label(tr("step"),163,296,350,MUTED);
+        }
         pager(n.getInteger("productPage"),n.getInteger("pages"),554,292,35,36);
     }
     private void factories(NBTTagCompound n,int section) {
@@ -266,6 +297,8 @@ public class GuiMultiControllerSA extends GuiContainer {
                 editor.setFocused(true);
             }
             else if(id==ORDERS || id==PLANTS)plants=id==PLANTS;
+            else if(id==UNIT_MB) chemBuckets=false;
+            else if(id==UNIT_BUCKETS) chemBuckets=true;
             else {
                 if(id<8)id+=thousandStep()?ContainerMultiControllerSA.THOUSAND_BASE:isCtrlKeyDown()?40:isShiftKeyDown()?8:0;
                 mc.playerController.sendEnchantPacket(container.windowId,id);

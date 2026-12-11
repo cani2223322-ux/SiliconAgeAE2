@@ -150,6 +150,12 @@ saae.multi.managed=Заказы у мультиконтроллера
 saae.multi.upgrade=Обновите ядро SiliconAge для учёта партий.
 
 saae.multi.units=Жидкости: запас и заказ в мВ, цель в вёдрах
+saae.multi.unit.mb=мБ
+saae.multi.unit.buckets=Вёдра
+saae.multi.units.mb=Единицы: мБ (все столбцы: запас, цель, заказ, работа)
+saae.multi.units.buckets=Единицы: вёдра (все столбцы: запас, цель, заказ, работа)
+saae.multi.step.mb=Клик ±1 000    Shift ±10 000    Ctrl ±100 000    Ctrl + Shift ±1 000 000 мБ
+saae.multi.step.buckets=Клик ±1    Shift ±10    Ctrl ±100    Ctrl + Shift ±1 000 вёдер
 saae.multi.sections=Разделы
 saae.multi.family0=Заводы переработки
 saae.multi.family1=Химические заводы
