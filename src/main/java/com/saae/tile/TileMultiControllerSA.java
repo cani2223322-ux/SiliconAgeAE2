@@ -349,6 +349,10 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
     }
 
     public NBTTagCompound snapshot(int page) {
+        return snapshot(page, -1);
+    }
+
+    public NBTTagCompound snapshot(int page, int section) {
         Group g = group();
         NBTTagCompound n = new NBTTagCompound();
         n.setBoolean("leader", g.leader);
@@ -374,11 +378,34 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
             break;
         }
         n.setInteger("count", g.members.size());
-        for (int i = 0; i < 4 && page * 4 + i < g.members.size(); i++) {
-            Member m = g.members.get(page * 4 + i);
+        int[] counts = new int[3];
+        List<Member> visible = new ArrayList<Member>();
+        int[] lengths = new int[3];
+        for (Member m : g.members) {
+            int family = m.offset == CHEMISTRY ? 1 : m.offset == ELECTRONICS ? 2 : 0;
+            counts[family]++;
+            lengths[family] = Math.max(lengths[family], m.lines);
+        }
+        if (section >= 0 && counts[section] == 0) {
+            section = 0;
+            while (section < 2 && counts[section] == 0) section++;
+        }
+        int offset = section == 1 ? CHEMISTRY : section == 2 ? ELECTRONICS : 0;
+        for (Member m : g.members)
+            if (section < 0 || m.offset == offset) visible.add(m);
+        page = Math.max(0, Math.min(page, Math.max(0, (visible.size()-1)/4)));
+        n.setIntArray("families", counts);
+        n.setInteger("section", section);
+        n.setInteger("start", offset);
+        n.setInteger("length", section < 0 ? LINES : lengths[section]);
+        n.setInteger("visible", visible.size());
+        n.setInteger("page", page);
+        for (int i = 0; i < 4 && page * 4 + i < visible.size(); i++) {
+            Member m = visible.get(page * 4 + i);
             TileFactoryGatewaySA t = reachable(m);
             NBTTagCompound row = new NBTTagCompound();
             row.setString("id", m.key);
+            row.setString("name", m.name);
             row.setBoolean("online", t != null);
             row.setString("pos", m.dim + " / " + m.x + ", " + m.y + ", " + m.z);
             row.setBoolean("detach", m.detach);
@@ -404,6 +431,16 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
             Group g = group();
             g.keep[l] = Math.max(0, Math.min(100000, g.keep[l] + step));
             FactoryGroupsSA.get().markDirty();
+        }
+    }
+    public void renameMember(String id, String name) {
+        if (!active()) return;
+        for (Member m : group().members) {
+            if (m.key.equals(id)) {
+                m.name = name;
+                FactoryGroupsSA.get().markDirty();
+                return;
+            }
         }
     }
     private List<Group> mergeCandidates(Group g) {

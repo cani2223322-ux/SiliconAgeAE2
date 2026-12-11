@@ -3,7 +3,12 @@
 Изменения, которые ещё не вышли в релизе, копятся в разделе «Не выпущено»; при следующем релизе он станет его описанием.
 Changes not yet released collect under "Unreleased"; at the next release it becomes its notes.
 
-## Не выпущено / Unreleased — 0.1.10
+## Не выпущено / Unreleased — 0.1.11
+
+- Полноэкранное меню МЭ-мультиконтроллера группирует заказы и привязанные заводы по типу. Во вкладке «Заводы» видны иконки контроллеров, координаты шлюзов, связь и состояние каждой линии. Нажмите название выбранного завода, введите имя и нажмите Enter.
+- The full-screen multicontroller groups orders and factories by type. Select a factory to inspect its connection and production lines. Click its name and press Enter to rename it.
+
+## 0.1.10
 
 - Привязанный шлюз переносит готовые слитки с выхода завода в МЭ до расчёта запаса «Держать». При заполнении сети остаток остаётся на заводе.
 - Linked ore plants export finished ingots before the controller schedules stock replenishment. Ingots that storage cannot accept remain in the output.

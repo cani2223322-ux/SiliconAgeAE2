@@ -150,3 +150,17 @@ saae.multi.managed=Заказы у мультиконтроллера
 saae.multi.upgrade=Обновите ядро SiliconAge для учёта партий.
 
 saae.multi.units=Жидкости: запас и заказ в мВ, цель в вёдрах
+saae.multi.sections=Разделы
+saae.multi.family0=Заводы переработки
+saae.multi.family1=Химические заводы
+saae.multi.family2=Заводы электроники
+saae.multi.products0=Слитки
+saae.multi.products1=Газы и жидкости
+saae.multi.products2=Электроника
+saae.multi.list=Список заводов
+saae.multi.factory=Завод
+saae.multi.line=Линия
+saae.multi.status=Состояние
+saae.multi.unknown=Состояние линий неизвестно
+saae.multi.empty=Привяжите шлюз завода картой памяти
+saae.multi.back=Назад

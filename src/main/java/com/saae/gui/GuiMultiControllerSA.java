@@ -1,151 +1,280 @@
 package com.saae.gui;
 
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
 import com.saae.tile.TileMultiControllerSA;
 import com.saae.util.LangSAAE;
+import com.sc.block.BlockFactorySC;
+import com.sc.init.ModBlocks;
+import net.minecraft.block.Block;
 import net.minecraft.client.gui.inventory.GuiContainer;
+import net.minecraft.client.gui.GuiTextField;
+import net.minecraft.client.renderer.RenderHelper;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraftforge.fluids.FluidStack;
+import com.sc.tileentity.TileEntityFactoryChemAdvSC;
+import org.lwjgl.opengl.GL11;
 
+/** Factory group screen. Layout and mouse coordinates share one scaled drawing surface. */
 public class GuiMultiControllerSA extends GuiContainer {
+    private static final int W=640, H=350, WHITE=0xffe6f4f3, MUTED=0xff9ec7c3,
+        GOLD=0xffffb348, GREEN=0xff88d692, RED=0xffe89e85, EDGE=0xff376663;
+    private static final int ORDERS=100, PLANTS=101, BACK=102, RENAME=103;
     private final ContainerMultiControllerSA container;
+    private final List<Hit> hits = new ArrayList<Hit>();
     private boolean plants;
+    private GuiTextField editor;
+    private String editingId="";
+    private float scale, left, top;
+    private Method smoothWidth, smoothDraw, smoothSupports;
+    private Object smoothFont;
+
     public GuiMultiControllerSA(TileMultiControllerSA tile) {
         super(new ContainerMultiControllerSA(tile));
-        container = (ContainerMultiControllerSA) inventorySlots;
-        xSize = 340;
-        ySize = 186;
+        container=(ContainerMultiControllerSA)inventorySlots;
+        // The launcher pack supplies the same typeface used by its achievements screen.
+        try {
+            Class<?> type=Class.forName("com.silicongate.menu.SGFont");
+            smoothFont=type.getMethod("get",float.class).invoke(null,10f);
+            smoothWidth=type.getMethod("width",String.class);
+            smoothSupports=type.getMethod("canDisplay",String.class);
+            smoothDraw=type.getMethod("draw",String.class,float.class,float.class,int.class);
+        } catch (ReflectiveOperationException absent) { smoothFont=null; }
     }
-    private String tr(String key) {
-        return LangSAAE.tr("saae.multi." + key);
+
+    private String tr(String key) { return LangSAAE.tr("saae.multi."+key); }
+    @Override public void initGui() {
+        xSize=width;
+        ySize=height;
+        super.initGui();
     }
-    private void label(String s, int x, int y, int color) {
-        fontRendererObj.drawString(s, guiLeft + x, guiTop + y, color);
+    private void text(String s,int x,int y,int room,int color,float size,boolean centered) {
+        if (s.isEmpty()) return;
+        float width=fontRendererObj.getStringWidth(s);
+        boolean smooth=false;
+        if (smoothFont!=null) {
+            try {
+                smooth=(Boolean)smoothSupports.invoke(smoothFont,s);
+                if(smooth) width=(Float)smoothWidth.invoke(smoothFont,s);
+            } catch (ReflectiveOperationException ex) { smooth=false; smoothFont=null; }
+        }
+        float k=Math.min(size,room/Math.max(1f,width));
+        GL11.glPushMatrix();
+        GL11.glTranslatef(x+(centered?(room-width*k)/2:0),y,0);
+        GL11.glScalef(k,k,1);
+        if (smooth) {
+            try { smoothDraw.invoke(smoothFont,s,0f,0f,color); }
+            catch (ReflectiveOperationException ex) { smooth=false; smoothFont=null; }
+        }
+        if (!smooth) fontRendererObj.drawString(s,0,0,color);
+        GL11.glPopMatrix();
     }
-    private void panel(int x, int y, int w, int h, int color) {
-        drawRect(guiLeft + x, guiTop + y, guiLeft + x + w, guiTop + y + h, color);
+    private void label(String s,int x,int y,int room,int color) { text(s,x,y,room,color,1,false); }
+    private void center(String s,int x,int y,int room,int color) { text(s,x,y,room,color,1,true); }
+
+    private void box(int x,int y,int w,int h,boolean selected) {
+        int edge=selected?GOLD:EDGE;
+        drawRect(x+1,y+1,x+w-1,y+h-1,selected?0xd3264143:0xc6102629);
+        drawRect(x+1,y,x+w-1,y+1,edge); drawRect(x+1,y+h-1,x+w-1,y+h,edge);
+        drawRect(x,y+1,x+1,y+h-1,edge); drawRect(x+w-1,y+1,x+w,y+h-1,edge);
     }
-    private void button(String s, int x, int y, int w, boolean selected) {
-        panel(x, y, w, 14, selected ? 0xff67dbdf : 0xff566575);
-        panel(x + 1, y + 1, w - 2, 12, selected ? 0xff274850 : 0xff202c38);
-        label(s, x + (w - fontRendererObj.getStringWidth(s)) / 2, y + 3, 0xffeeeeee);
+    private static final class Hit {
+        final int id,x,y,w,h;
+        Hit(int id,int x,int y,int w,int h){this.id=id;this.x=x;this.y=y;this.w=w;this.h=h;}
+        boolean contains(float a,float b){return a>=x && b>=y && a<x+w && b<y+h;}
     }
-    private static int value(NBTTagCompound n, String k, int l) {
-        int[] a = n.getIntArray(k);
-        return a.length > l ? a[l] : 0;
+    private void button(int id,String name,int x,int y,int w,int h,boolean selected) {
+        box(x,y,w,h,selected);
+        center(name,x+2,y+(h-10)/2,w-4,selected?GOLD:WHITE);
+        hits.add(new Hit(id,x,y,w,h));
     }
-    @Override
-    protected void drawGuiContainerBackgroundLayer(float f, int mx, int my) {
-        NBTTagCompound n = container.data();
-        panel(0, 0, xSize, ySize, 0xffbebfc4);
-        panel(3, 3, xSize - 6, ySize - 6, 0xff202330);
-        label(LangSAAE.tr("tile.siliconageae2.multiController.name"), 9, 8, 0xffefeff1);
-        button(tr("orders"), 8, 22, 146, !plants);
-        button(tr("plants") + " (" + n.getInteger("count") + ")", 155, 22, 177, plants);
-        panel(8, 38, 324, 141, 0xff308387);
-        panel(9, 39, 322, 139, 0xff111e27);
-        int page=n.getInteger("productPage");
-        button("<",235,40,16,false); label((page+1)+"/8",254,44,0xffeeeeee); button(">",280,40,16,false);
-        if (n.hasKey("other")) {
-            label(tr("conflict"), 14, 45, 0xffffbf70);
-            label(tr("against") + " " + n.getString("otherPos"), 14, 58, 0xffdddddd);
-            for (int r = 0; r < 4; r++) {
-                int l=page*4+r;
-                label(container.tile.productName(l), 14, 77 + r * 18, 0xffeeeeee);
-                boolean source = (n.getInteger("choices") & 1 << l) != 0;
-                button((source ? tr("other") : tr("here")) + " " + value(n, source ? "otherKeep" : "keep", l), 178,
-                    74 + r * 18, 112, source);
+    private void icon(ItemStack s,int x,int y,int size,boolean offline) {
+        if(s==null)return;
+        GL11.glPushMatrix(); GL11.glTranslatef(x,y,0);
+        GL11.glScalef(size/16f,size/16f,1);
+        RenderHelper.enableGUIStandardItemLighting();
+        itemRender.renderItemAndEffectIntoGUI(fontRendererObj,mc.getTextureManager(),s,0,0);
+        RenderHelper.disableStandardItemLighting(); GL11.glDisable(GL11.GL_DEPTH_TEST);
+        if(offline) drawRect(0,0,16,16,0x92767d7d);
+        GL11.glPopMatrix(); GL11.glColor4f(1,1,1,1);
+    }
+    private static ItemStack controller(int section,int lines) {
+        Block block=section==0?ModBlocks.factoryAdv:section==1?ModBlocks.factoryChemAdv:
+            lines==1?ModBlocks.factoryElec:ModBlocks.factoryElecAdv;
+        return new ItemStack(block,1,BlockFactorySC.CONTROLLER);
+    }
+    private void productIcon(int line,int x,int y) {
+        if(line>=TileMultiControllerSA.CHEMISTRY) {
+            GuiStyleSA.fluid(mc,TileEntityFactoryChemAdvSC.fluid(line-TileMultiControllerSA.CHEMISTRY+1),x,y,16,16);
+        } else icon(container.tile.product(line),x,y,16,false);
+    }
+    private int value(NBTTagCompound n,String key,int index) {
+        int[] values=n.getIntArray(key);
+        return index<values.length?values[index]:0;
+    }
+
+    @Override protected void drawGuiContainerBackgroundLayer(float f,int mx,int my) {
+        NBTTagCompound n=container.data();
+        hits.clear();
+        scale=Math.min(width/(float)W,height/(float)H);
+        left=(width-W*scale)/2; top=(height-H*scale)/2;
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT);
+        GL11.glPushMatrix(); GL11.glTranslatef(left,top,0); GL11.glScalef(scale,scale,1);
+        GL11.glDisable(GL11.GL_LIGHTING); GL11.glDisable(GL11.GL_DEPTH_TEST);
+        text(LangSAAE.tr("tile.siliconageae2.multiController.name").toUpperCase(java.util.Locale.ROOT),5,3,630,WHITE,1.55f,true);
+        box(4,26,145,294,false); box(154,26,482,294,false);
+        center(tr("sections"),8,33,137,WHITE);
+        int section=n.getInteger("section"), y=52;
+        for(int i=0;i<3;i++) {
+            if(value(n,"families",i)==0)continue;
+            boolean selected=i==section;
+            box(9,y,135,34,selected);
+            if(i==1) icon(new ItemStack(net.minecraft.init.Items.potionitem),15,y+9,16,false);
+            else icon(container.tile.product(i==0?0:TileMultiControllerSA.ELECTRONICS+2),15,y+9,16,false);
+            label(tr("family"+i),35,y+11,104,selected?GOLD:WHITE);
+            hits.add(new Hit(50+i,9,y,135,34)); y+=39;
+        }
+        button(ORDERS,tr("orders"),158,29,79,22,!plants);
+        button(PLANTS,tr("plants")+" ("+n.getInteger("count")+")",239,29,88,22,plants);
+        if(n.hasKey("other")) merge(n);
+        else if(n.getInteger("visible")==0) center(tr("empty"),160,151,470,MUTED);
+        else if(plants) factories(n,section);
+        else orders(n,section);
+        button(BACK,tr("back"),253,325,134,21,false);
+        GL11.glPopMatrix(); GL11.glPopAttrib();
+    }
+    private void pager(int page,int pages,int x,int y,int prev,int next) {
+        if(pages<2)return;
+        if(page>0)button(prev,"<",x,y,17,16,false);
+        center((page+1)+"/"+pages,x+19,y+3,33,MUTED);
+        if(page+1<pages)button(next,">",x+54,y,17,16,false);
+    }
+    private void orders(NBTTagCompound n,int section) {
+        label(tr("products"+section),163,60,190,GOLD);
+        text(tr(!n.getBoolean("online")?"offline":n.getBoolean("leader")?"leader":"passive"),425,60,204,MUTED,1,true);
+        String[] keys={"product","stock","keep","cpu","work","plants"};
+        int[] col={160,309,369,466,511,576,631};
+        box(159,79,473,181,false);
+        for(int i=0;i<keys.length;i++){
+            center(tr(keys[i]),col[i]+2,89,col[i+1]-col[i]-4,WHITE);
+            if(i>0)drawRect(col[i],80,col[i]+1,259,EDGE);
+        }
+        int first=n.getInteger("first"),end=n.getInteger("start")+n.getInteger("length");
+        for(int r=0;r<4 && first+r<end;r++){
+            int l=first+r,y=107+38*r;
+            drawRect(160,y,631,y+1,EDGE);
+            productIcon(l,164,y+11);
+            label(container.tile.productName(l),184,y+14,121,value(n,"available",l)>0?WHITE:MUTED);
+            center(""+value(n,"stock",l),311,y+14,56,WHITE);
+            button(r,"-",372,y+8,15,20,false);
+            center(""+value(n,"keep",l),388,y+14,59,WHITE);
+            button(4+r,"+",448,y+8,15,20,false);
+            center(""+value(n,"orders",l),468,y+14,41,WHITE);
+            center(""+value(n,"assigned",l),513,y+14,61,WHITE);
+            center(""+value(n,"available",l),578,y+14,51,WHITE);
+        }
+        if(section==1)label(tr("units"),163,265,350,MUTED);
+        label(tr("step"),163,296,350,MUTED);
+        pager(n.getInteger("productPage"),n.getInteger("pages"),554,292,35,36);
+    }
+    private void factories(NBTTagCompound n,int section) {
+        box(158,55,167,260,false); box(329,55,303,260,false);
+        center(tr("list"),160,63,163,WHITE);
+        int page=n.getInteger("page");
+        for(int i=0;i<4;i++){
+            NBTTagCompound row=n.getCompoundTag("row"+i);
+            if(!row.hasKey("id"))continue;
+            int y=81+49*i;
+            boolean chosen=row.getString("id").equals(n.getString("selected"));
+            String title=row.getString("name");
+            if(title.isEmpty())title=tr("factory")+" №"+(page*4+i+1);
+            boolean online=row.getBoolean("online");
+            ItemStack block=controller(section,row.getInteger("lines"));
+            box(163,y,157,46,chosen);
+            icon(block,168,y+10,25,!online);
+            label(title,198,y+3,118,WHITE);
+            label(tr(row.getBoolean("detach")?"draining":online?"online":"offline"),198,y+17,118,online?GREEN:RED);
+            label(row.getString("pos"),198,y+31,118,MUTED);
+            hits.add(new Hit(20+i,163,y,157,46));
+            if(chosen) details(n,row,title,block);
+        }
+        pager(page,(n.getInteger("visible")+3)/4,204,290,16,17);
+    }
+    private void details(NBTTagCompound n,NBTTagCompound row,String title,ItemStack block) {
+        boolean online=row.getBoolean("online");
+        icon(block,337,64,28,!online);
+        if(editor!=null && !editingId.equals(row.getString("id")))editor=null;
+        if(editor==null) {
+            text(title,371,61,249,WHITE,1.25f,false);
+            hits.add(new Hit(RENAME,369,57,253,23));
+        } else editor.drawTextBox();
+        label(block.getDisplayName(),371,81,253,MUTED);
+        if(online){
+            box(334,104,292,140,false);
+            label(tr("line"),341,110,125,WHITE); label(tr("status"),482,110,140,WHITE);
+            int start=row.getInteger("offset"),length=row.getInteger("lines");
+            int pg=Math.min(n.getInteger("productPage"),(length-1)/4);
+            for(int r=0;r<4 && pg*4+r<length;r++) {
+                int l=start+pg*4+r,y=125+r*29,missing=row.getInteger("missing"+l),state=row.getInteger("state"+l);
+                drawRect(335,y,625,y+1,EDGE);
+                productIcon(l,339,y+6); label(container.tile.productName(l),358,y+9,117,WHITE);
+                String reason=missing>=0?LangSAAE.tr("sc.gui.factory.line.state.nomachine",
+                    LangSAAE.tr(row.hasKey("machine"+l)?row.getString("machine"+l)+".name":"sc.gui.factory.line.kinds."+missing)):tr("state"+state);
+                label(reason,481,y+9,140,missing>=0?MUTED:state==13?GREEN:state>=3&&state<=12?GOLD:MUTED);
             }
-            button(tr("merge"), 20, 155, 268, true);
-            return;
-        }
-        label(tr(!n.getBoolean("online") ? "offline" : n.getBoolean("leader") ? "leader" : "passive"), 14, 44, 0xff9ee4d7);
-        if (!plants) {
-            String[] heads = {"product", "stock", "keep", "cpu", "work", "plants"};
-            int[] x = {14, 108, 154, 210, 249, 293};
-            for (int i = 0; i < 6; i++) label(tr(heads[i]), x[i], 60, 0xffa4cdd4);
-            for (int r = 0; r < 4; r++) {
-                int l=page*4+r;
-                int y = 76 + 22 * r;
-                panel(11, y - 3, 318, 1, 0xff31515a);
-                label(fontRendererObj.trimStringToWidth(container.tile.productName(l), 91), 14, y,
-                    value(n, "available", l) > 0 ? 0xfff0eeee : 0xff8a9197);
-                label("" + value(n, "stock", l), 108, y, 0xffbddba8);
-                button("-", 140, y - 3, 10, false);
-                label("" + value(n, "keep", l), 152, y, 0xffffffff);
-                button("+", 194, y - 3, 10, false);
-                label("" + value(n, "orders", l), 214, y, 0xfff1c47b);
-                label("" + value(n, "assigned", l), 254, y, 0xffb0dceb);
-                label("" + value(n, "available", l), 306, y, 0xffeeeeee);
-            }
-            if (page>=2) label(tr("units"),14,151,0xffa6b1b8);
-            label(tr("step"), 14, 165, 0xffa6b1b8);
-            return;
-        }
-        for (int i = 0; i < 4; i++) {
-            NBTTagCompound row = n.getCompoundTag("row" + i);
-            if (!row.hasKey("id"))
-                continue;
-            boolean selected = row.getString("id").equals(n.getString("selected"));
-            button(row.getString("pos"), 12, 60 + i * 24, 111, selected);
-            label(tr(row.getBoolean("detach")        ? "draining"
-                          : row.getBoolean("online") ? "online"
-                                                     : "offline"),
-                16, 74 + i * 24, 0xffa5bcc6);
-            if (selected && row.getBoolean("online"))
-                for (int r = 0; r < 4; r++) {
-                int l=page*4+r;
-                    if(l<row.getInteger("offset") || l>=row.getInteger("offset")+row.getInteger("lines")) continue;
-                    int missing = row.getInteger("missing" + l), state = row.getInteger("state" + l);
-                    label(fontRendererObj.trimStringToWidth(container.tile.productName(l), 160), 131,
-                        58 + r * 22, 0xffeeeeee);
-                    String reason = missing >= 0 ? LangSAAE.tr("sc.gui.factory.line.state.nomachine",
-                                                       LangSAAE.tr(row.hasKey("machine"+l) ? row.getString("machine"+l)+".name" : "sc.gui.factory.line.kinds." + missing))
-                                                 : tr("state" + state);
-                    label(fontRendererObj.trimStringToWidth(reason, 166), 131, 68 + r * 22,
-                        missing >= 0 ? 0xffedb78f : 0xff92ccbe);
-                }
-        }
-        button("<", 12, 155, 18, false);
-        label("" + (n.getInteger("page") + 1), 34, 158, 0xffeeeeee);
-        button(">", 55, 155, 18, false);
-        if (!n.getString("selected").isEmpty())
-            button(tr("detach"), 144, 155, 143, false);
-    }
-    private void send(int id) {
-        mc.playerController.sendEnchantPacket(container.windowId, id);
-    }
-    @Override
-    protected void mouseClicked(int mx, int my, int b) {
-        if (b != 0)
-            return;
-        int x = mx - guiLeft, y = my - guiTop;
-        if (y >= 22 && y < 36 && x >= 8 && x < 332) {
-            plants = x >= 155;
-            return;
-        }
-        if(y>=40 && y<54) {
-            if(x>=235 && x<251) { send(35); return; }
-            if(x>=280 && x<296) { send(36); return; }
-        }
-        NBTTagCompound n = container.data();
-        if (n.hasKey("other")) {
-            if (x >= 178 && x < 290 && y >= 74 && y < 146 && (y - 74) % 18 < 14)
-                send(30 + (y - 74) / 18);
-            if (x >= 20 && x < 288 && y >= 155 && y < 169)
-                send(34);
-        } else if (!plants) {
-            if (y >= 73 && y < 161 && (y - 73) % 22 < 14 && (x >= 140 && x < 150 || x >= 194 && x < 204))
-                send((y - 73) / 22 + (x >= 194 ? 4 : 0) + (isCtrlKeyDown() ? 40 : isShiftKeyDown() ? 8 : 0));
+            pager(pg,(length+3)/4,548,249,35,36);
         } else {
-            if (y >= 60 && y < 154 && (y - 60) % 24 < 14 && x >= 12 && x < 123)
-                send(20 + (y - 60) / 24);
-            if (y >= 155 && y < 169) {
-                if (x >= 12 && x < 30)
-                    send(16);
-                if (x >= 55 && x < 73)
-                    send(17);
-                if (x >= 144 && x < 287)
-                    send(24);
-            }
+            label(tr("unknown"),340,136,278,MUTED); label(row.getString("pos"),340,159,278,WHITE);
         }
+        button(24,tr("detach"),506,286,118,21,false);
+    }
+    private void merge(NBTTagCompound n){
+        label(tr("conflict"),164,64,455,GOLD);
+        label(tr("against")+" "+n.getString("otherPos"),164,85,455,MUTED);
+        for(int r=0;r<4;r++){
+            int l=n.getInteger("first")+r,y=110+r*32;
+            label(container.tile.productName(l),165,y+4,200,WHITE);
+            boolean source=(n.getInteger("choices") & 1<<l)!=0;
+            button(30+r,tr(source?"other":"here")+" "+value(n,source?"otherKeep":"keep",l),380,y,180,22,source);
+        }
+        button(34,tr("merge"),165,281,300,23,false);
+        pager(n.getInteger("productPage"),8,551,283,35,36);
+    }
+    @Override protected void mouseClicked(int mx,int my,int b) {
+        if(b!=0 || scale<=0)return;
+        for(Hit hit:hits){
+            if(!hit.contains((mx-left)/scale,(my-top)/scale))continue;
+            int id=hit.id;
+            editor=null;
+            if(id==BACK)mc.thePlayer.closeScreen();
+            else if(id==RENAME) {
+                NBTTagCompound n=container.data();
+                editingId=n.getString("selected");
+                editor=new GuiTextField(fontRendererObj,370,60,243,17);
+                editor.setMaxStringLength(RenameFactorySA.MAX_NAME);
+                for(int i=0;i<4;i++){
+                    NBTTagCompound row=n.getCompoundTag("row"+i);
+                    if(editingId.equals(row.getString("id")))editor.setText(row.getString("name"));
+                }
+                editor.setFocused(true);
+            }
+            else if(id==ORDERS || id==PLANTS)plants=id==PLANTS;
+            else {
+                if(id<8)id+=isCtrlKeyDown()?40:isShiftKeyDown()?8:0;
+                mc.playerController.sendEnchantPacket(container.windowId,id);
+            }
+            return;
+        }
+        if(editor!=null)editor.mouseClicked((int)((mx-left)/scale),(int)((my-top)/scale),b);
+    }
+    @Override protected void keyTyped(char ch,int key) {
+        if(editor==null){super.keyTyped(ch,key);return;}
+        if(key==28 || key==156){
+            RenameFactorySA.send(container.windowId,editingId,editor.getText());
+            editor=null;
+        } else if(key==1)editor=null;
+        else editor.textboxKeyTyped(ch,key);
     }
 }

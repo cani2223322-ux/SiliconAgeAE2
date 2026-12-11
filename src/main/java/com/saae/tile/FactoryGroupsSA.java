@@ -52,7 +52,7 @@ public class FactoryGroupsSA extends WorldSavedData {
         }
     }
     static final class Member {
-        String key, plant;
+        String key, plant, name = "";
         int dim, x, y, z, offset, lines = 4;
         boolean detach;
         final Lot[] lots = new Lot[LINES];
@@ -65,6 +65,7 @@ public class FactoryGroupsSA extends WorldSavedData {
         NBTTagCompound save() {
             NBTTagCompound n = new NBTTagCompound();
             n.setString("key", key);
+            n.setString("name", name);
             n.setString("plant", plant); n.setInteger("offset",offset); n.setInteger("lines",lines);
             n.setInteger("dim", dim);
             n.setInteger("x", x);
@@ -79,6 +80,7 @@ public class FactoryGroupsSA extends WorldSavedData {
         static Member load(NBTTagCompound n) {
             Member m = new Member();
             m.key = n.getString("key");
+            m.name = n.getString("name");
             m.plant = n.getString("plant"); m.offset=n.getInteger("offset"); m.lines=n.hasKey("lines") ? n.getInteger("lines") : 4;
             m.dim = n.getInteger("dim");
             m.x = n.getInteger("x");

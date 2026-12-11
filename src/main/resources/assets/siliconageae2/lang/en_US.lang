@@ -150,3 +150,17 @@ saae.multi.managed=Orders at multicontroller
 saae.multi.upgrade=Update SiliconAge for production lot tracking.
 
 saae.multi.units=Fluids: stock and orders in mB, target in buckets
+saae.multi.sections=Sections
+saae.multi.family0=Ore processing plants
+saae.multi.family1=Chemical plants
+saae.multi.family2=Electronics plants
+saae.multi.products0=Ingots
+saae.multi.products1=Gases and fluids
+saae.multi.products2=Electronics
+saae.multi.list=Factory list
+saae.multi.factory=Factory
+saae.multi.line=Line
+saae.multi.status=Status
+saae.multi.unknown=Line status unknown
+saae.multi.empty=Link a factory gateway with a memory card
+saae.multi.back=Back
