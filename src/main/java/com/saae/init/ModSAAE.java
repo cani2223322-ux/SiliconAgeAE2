@@ -23,7 +23,8 @@ import net.minecraftforge.oredict.ShapelessOreRecipe;
 public final class ModSAAE {
 
     public static final int GUI_INTERFACE = 0, GUI_ENCODER = 1, GUI_GATEWAY = 2, GUI_GATEWAY_ORES = 3, GUI_MULTI = 4,
-            GUI_FLUID_TERMINAL = 10, GUI_INTERFACE_PART = 20, GUI_IFACE_TERMINAL = 30;
+            GUI_FLUID_TERMINAL = 10, GUI_INTERFACE_PART = 20, GUI_IFACE_TERMINAL = 30,
+            GUI_MULTITOOL_AIR = 40, GUI_MULTITOOL_NET = 41;
 
     public static final CreativeTabs TAB = new CreativeTabs(ReferenceSAAE.ASSETS) {
         @Override
@@ -41,6 +42,7 @@ public final class ModSAAE {
     public static Item patternInterfacePart;
     public static Item interfaceTerminal;
     public static Item meSmartCable;
+    public static Item meMultitool;
 
     private ModSAAE() {
     }
@@ -74,6 +76,8 @@ public final class ModSAAE {
         disposalTank = new com.saae.block.BlockDisposalTankSA();
         GameRegistry.registerBlock(disposalTank, ItemBlockTipSAAE.class, "disposalTank");
         GameRegistry.registerTileEntity(com.saae.tile.TileDisposalTankSA.class, ReferenceSAAE.MODID + ".disposalTank");
+        meMultitool = new com.saae.item.ItemMeMultitoolSA();
+        GameRegistry.registerItem(meMultitool, "meMultitool");
     }
 
     /**
@@ -152,5 +156,20 @@ public final class ModSAAE {
         GameRegistry.addRecipe(new ShapelessOreRecipe(
                 new ItemStack(meSmartCable, 1, com.sc.conduit.MeConduitBridgeSC.COLOR_FLUIX),
                 anyCable, new ItemStack(Items.water_bucket)));
+        ItemStack netTool = AEApi.instance().definitions().items().networkTool().maybeStack(1).orNull();
+        ItemStack calc = AEApi.instance().definitions().materials().calcProcessor().maybeStack(1).orNull();
+        if (netTool != null && calc != null
+                && com.sc.init.ModItems.WRENCHES.size() > com.sc.item.ItemWrenchSC.Tier.QUANTUM.ordinal()
+                && com.sc.init.ModItems.ingot != null && com.sc.init.ModItems.siliconMaterial != null) {
+            ItemStack qWrench = new ItemStack(
+                    com.sc.init.ModItems.WRENCHES.get(com.sc.item.ItemWrenchSC.Tier.QUANTUM.ordinal()),
+                    1, OreDictionary.WILDCARD_VALUE);
+            ItemStack netToolAny = new ItemStack(netTool.getItem(), 1, OreDictionary.WILDCARD_VALUE);
+            ItemStack ti = com.sc.init.ModItems.ingot.stackOf(com.sc.util.Material.TITANIUM);
+            ItemStack die = com.sc.init.ModItems.siliconMaterial.stackOf(com.sc.util.SiliconMaterial.DIE);
+            GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(meMultitool),
+                    "TCT", "WDN", "TET",
+                    'T', ti, 'C', calc, 'W', qWrench, 'D', die, 'N', netToolAny, 'E', eng));
+        }
     }
 }

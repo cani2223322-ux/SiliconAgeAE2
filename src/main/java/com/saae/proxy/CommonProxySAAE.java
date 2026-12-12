@@ -28,6 +28,8 @@ public class CommonProxySAAE implements IGuiHandler {
         com.saae.gui.FluidTerminalNetSA.register();
         com.saae.gui.InterfaceTerminalNetSA.register();
         com.saae.gui.EncoderNetSA.register();
+        com.saae.gui.MultitoolNetSA.register();
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new com.saae.item.ItemMeMultitoolSA.StorageFaceClickHandler());
         NetworkRegistry.INSTANCE.registerGuiHandler(SAAEMod.instance, this);
         ModSAAE.recipes();
     }
@@ -71,6 +73,12 @@ public class CommonProxySAAE implements IGuiHandler {
                     net.minecraftforge.common.util.ForgeDirection.getOrientation(id - ModSAAE.GUI_IFACE_TERMINAL));
             if (part instanceof com.saae.part.PartInterfaceTerminalSA) {
                 return new com.saae.gui.ContainerInterfaceTerminalSA(p.inventory, (com.saae.part.PartInterfaceTerminalSA) part);
+            }
+        }
+        if (id == ModSAAE.GUI_MULTITOOL_AIR || id == ModSAAE.GUI_MULTITOOL_NET) {
+            if (p.getCurrentEquippedItem() != null
+                    && p.getCurrentEquippedItem().getItem() instanceof com.saae.item.ItemMeMultitoolSA) {
+                return new com.saae.gui.ContainerMeMultitoolSA(p.inventory, w, id == ModSAAE.GUI_MULTITOOL_NET, x, y, z);
             }
         }
         return null;

@@ -54,6 +54,7 @@ public final class SelfTestSAAE {
             interfaceTerminal();
             customEncoder();
             meSmartCable();
+            meMultitool();
         } catch (Throwable t) {
             failed++;
             System.out.println("[SAAE-TEST] FAIL crashed: " + t);
@@ -553,6 +554,49 @@ public final class SelfTestSAAE {
         }
         check(baseRecipes >= 1 && dyeRecipes == 32 && washRecipes >= 1,
                 "ME Smart Cable base recipe (x8), 32 dye recipes (16x1 + 16x8) and water wash recipe are registered");
+    }
+
+    private static void meMultitool() {
+        check(ModSAAE.meMultitool instanceof com.saae.item.ItemMeMultitoolSA
+                        && ModSAAE.meMultitool instanceof appeng.items.tools.ToolNetworkTool
+                        && ModSAAE.meMultitool instanceof appeng.api.implementations.items.IAEWrench,
+                "ME Quantum Multitool extends ToolNetworkTool and implements IAEWrench");
+        ItemStack stack = new ItemStack(ModSAAE.meMultitool);
+        check(com.sc.block.BlockConduitSC.isWrench(stack),
+                "Silicon Age BlockConduitSC.isWrench recognizes ME Quantum Multitool");
+        check(com.saae.item.ItemMeMultitoolSA.charge(stack, 150000) == com.saae.item.ItemMeMultitoolSA.MAX_CHARGE
+                        && com.saae.item.ItemMeMultitoolSA.chargeOf(stack) == com.saae.item.ItemMeMultitoolSA.MAX_CHARGE
+                        && com.saae.item.ItemMeMultitoolSA.discharge(stack, 500) == 500
+                        && com.saae.item.ItemMeMultitoolSA.chargeOf(stack) == com.saae.item.ItemMeMultitoolSA.MAX_CHARGE - 500,
+                "ME Quantum Multitool EU battery charges/discharges cleanly (HV 100000 EU)");
+        com.saae.item.ItemMeMultitoolSA.setMode(stack, com.saae.item.ItemMeMultitoolSA.MODE_AE2_NET);
+        com.saae.item.ItemMeMultitoolSA.setHideFacades(stack, true);
+        Object guiObj = ((appeng.api.implementations.guiobjects.IGuiItem) ModSAAE.meMultitool).getGuiObject(stack, null, 0, 0, 0);
+        boolean viewerOk = guiObj instanceof appeng.items.contents.NetworkToolViewer;
+        if (viewerOk) {
+            net.minecraft.inventory.IInventory v = (net.minecraft.inventory.IInventory) guiObj;
+            ItemStack accel = AEApi.instance().definitions().materials().cardSpeed().maybeStack(1).orNull();
+            if (accel != null) {
+                v.setInventorySlotContents(0, accel.copy());
+                v.markDirty();
+            }
+        }
+        check(viewerOk
+                        && com.saae.item.ItemMeMultitoolSA.modeOf(stack) == com.saae.item.ItemMeMultitoolSA.MODE_AE2_NET
+                        && com.saae.item.ItemMeMultitoolSA.isHideFacades(stack)
+                        && com.saae.item.ItemMeMultitoolSA.cardCountOf(stack) == 1,
+                "ME Quantum Multitool persists mode, hideFacades and AE2 NetworkToolViewer upgrade cards in NBT");
+        boolean foundRecipe = false;
+        for (Object r : net.minecraft.item.crafting.CraftingManager.getInstance().getRecipeList()) {
+            if (r instanceof net.minecraft.item.crafting.IRecipe) {
+                ItemStack out = ((net.minecraft.item.crafting.IRecipe) r).getRecipeOutput();
+                if (out != null && out.getItem() == ModSAAE.meMultitool) {
+                    foundRecipe = true;
+                    break;
+                }
+            }
+        }
+        check(foundRecipe, "ME Quantum Multitool mixed AE2+SiliconAge crafting recipe is registered");
     }
 
     private static void insertion() {

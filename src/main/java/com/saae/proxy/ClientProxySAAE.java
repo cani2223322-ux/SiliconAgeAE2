@@ -79,6 +79,12 @@ public class ClientProxySAAE extends CommonProxySAAE {
                 return new com.saae.gui.GuiInterfaceTerminalSA(p.inventory, (com.saae.part.PartInterfaceTerminalSA) part);
             }
         }
+        if (id == ModSAAE.GUI_MULTITOOL_AIR || id == ModSAAE.GUI_MULTITOOL_NET) {
+            if (p.getCurrentEquippedItem() != null
+                    && p.getCurrentEquippedItem().getItem() instanceof com.saae.item.ItemMeMultitoolSA) {
+                return new com.saae.gui.GuiMeMultitoolSA(p.inventory, w, id == ModSAAE.GUI_MULTITOOL_NET, x, y, z);
+            }
+        }
         return null;
     }
 }
