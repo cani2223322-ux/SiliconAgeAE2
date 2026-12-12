@@ -64,10 +64,26 @@ public final class MeConduitImplSA extends MeConduitBridgeSC {
         int color;
         IGridNode node;
         int tickDiv;
+        boolean needsUpdate;
+        boolean updating;
 
         NodeHandle(TileEntityConduitBundleSC bundle, int color) {
             this.bundle = bundle;
             this.color = color;
+        }
+
+        void safeUpdate() {
+            if (node == null || updating || bundle.getWorldObj() == null || bundle.getWorldObj().isRemote) {
+                return;
+            }
+            updating = true;
+            needsUpdate = false;
+            try {
+                node.updateState();
+                refreshStatus();
+            } finally {
+                updating = false;
+            }
         }
 
         void refreshStatus() {
@@ -183,8 +199,10 @@ public final class MeConduitImplSA extends MeConduitBridgeSC {
         if (ownerId >= 0) {
             n.setPlayerID(ownerId);
         }
-        n.updateState();
-        h.refreshStatus();
+        // Defer updateState() until after TileEntityConduitBundleSC stores meHandle (tickNode runs right after).
+        // Calling updateState() synchronously here would re-enter neighbour.getGridNode() -> createNode()
+        // before meHandle is assigned, causing StackOverflowError on chunk load with adjacent ME bundles.
+        h.needsUpdate = true;
         return h;
     }
 
@@ -204,10 +222,8 @@ public final class MeConduitImplSA extends MeConduitBridgeSC {
         if (handle instanceof NodeHandle) {
             NodeHandle h = (NodeHandle) handle;
             h.color = color;
-            if (h.node != null) {
-                h.node.updateState();
-                h.refreshStatus();
-            }
+            h.needsUpdate = true;
+            h.safeUpdate();
         }
     }
 
@@ -215,6 +231,10 @@ public final class MeConduitImplSA extends MeConduitBridgeSC {
     public void tickNode(TileEntityConduitBundleSC bundle, Object handle) {
         if (handle instanceof NodeHandle) {
             NodeHandle h = (NodeHandle) handle;
+            if (h.needsUpdate && h.node != null) {
+                h.safeUpdate();
+                return;
+            }
             if (++h.tickDiv >= 10) {
                 h.tickDiv = 0;
                 h.refreshStatus();
