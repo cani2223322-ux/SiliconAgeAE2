@@ -194,8 +194,13 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
             int nx = xCoord + d.offsetX, ny = yCoord + d.offsetY, nz = zCoord + d.offsetZ;
             net.minecraft.block.Block b = worldObj.getBlock(nx, ny, nz);
             if (b != null && net.minecraft.item.Item.getItemFromBlock(b) != null) {
-                int meta = worldObj.getBlockMetadata(nx, ny, nz);
-                return new ItemStack(b, 1, b.damageDropped(meta));
+                int dmg;
+                try {
+                    dmg = b.getDamageValue(worldObj, nx, ny, nz);
+                } catch (Throwable ignored) {
+                    dmg = b.damageDropped(worldObj.getBlockMetadata(nx, ny, nz));
+                }
+                return new ItemStack(b, 1, dmg);
             }
         }
         return null;
@@ -1236,12 +1241,38 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         return ok && (te instanceof IInventory || te instanceof IFluidHandler);
     }
 
+    /**
+     * True for ME network infrastructure blocks (cables, interfaces, drives, controllers, CPUs) that are NOT
+     * crafting/processing target machines. Allows AE2-powered machines like AE2 Stuff Advanced Inscriber / Crystal
+     * Growth Chamber, AE2 Inscriber / Charger / Molecular Assembler, etc. that implement IGridHost for ME power.
+     */
+    public static boolean isMeNetworkInfra(TileEntity te) {
+        if (te == null) {
+            return true;
+        }
+        return te instanceof appeng.api.parts.IPartHost
+                || te instanceof com.sc.tileentity.TileEntityConduitBundleSC
+                || te instanceof appeng.helpers.IInterfaceHost
+                || te instanceof TilePatternInterfaceSA
+                || te instanceof TileFactoryGatewaySA
+                || te instanceof TileMultiControllerSA
+                || te instanceof TileDisposalTankSA
+                || te instanceof appeng.tile.storage.TileDrive
+                || te instanceof appeng.tile.storage.TileChest
+                || te instanceof appeng.tile.misc.TileSecurity
+                || te instanceof appeng.tile.storage.TileIOPort
+                || te instanceof appeng.tile.spatial.TileSpatialIOPort
+                || te instanceof appeng.tile.networking.TileController
+                || te instanceof appeng.tile.networking.TileEnergyCell
+                || te instanceof appeng.tile.crafting.TileCraftingTile;
+    }
+
     private TileEntity neighbour(ForgeDirection d) {
         if (worldObj == null || (lockedSide != null && d != lockedSide)) {
             return null;
         }
         TileEntity te = worldObj.getTileEntity(xCoord + d.offsetX, yCoord + d.offsetY, zCoord + d.offsetZ);
-        return te instanceof IGridHost ? null : te;            // the ME network itself is never a target
+        return isMeNetworkInfra(te) ? null : te;
     }
 
     public static boolean hasSlotFor(IInventory inv, ForgeDirection face, ItemStack s) {

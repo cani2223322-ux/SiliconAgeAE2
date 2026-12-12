@@ -383,20 +383,32 @@ public class ContainerInterfaceTerminalSA extends Container {
         }
         liveMap.put(key, new LiveTarget(null, patInv, te, true, cap));
 
-        // Find connected machine / Molecular Assembler icon & count
+        // Find connected machine icon & count (supports AE2 Stuff Inscriber/Grower, AE2 Inscriber/Assembler, and all other mod machines)
         ItemStack icon = null;
         int mc = 0;
-        ForgeDirection[] dirs = lockedSide != null ? new ForgeDirection[]{lockedSide} : ForgeDirection.VALID_DIRECTIONS;
+        java.util.Collection<ForgeDirection> dirs = lockedSide != null
+                ? java.util.Collections.singletonList(lockedSide)
+                : host.getTargets();
+        if (dirs == null || dirs.isEmpty()) {
+            dirs = java.util.Arrays.asList(ForgeDirection.VALID_DIRECTIONS);
+        }
         for (ForgeDirection d : dirs) {
             int nx = te.xCoord + d.offsetX, ny = te.yCoord + d.offsetY, nz = te.zCoord + d.offsetZ;
             TileEntity nte = w.getTileEntity(nx, ny, nz);
-            if (nte == null) {
+            if (TilePatternInterfaceSA.isMeNetworkInfra(nte)) {
                 continue;
             }
-            boolean isAssembler = nte instanceof ICraftingMachine;
-            boolean isForeignMachine = !(nte instanceof IGridHost) && (nte instanceof IInventory || nte instanceof IFluidHandler);
-            if (!isAssembler && !isForeignMachine) {
+            boolean isMachine = nte instanceof ICraftingMachine
+                    || nte instanceof IFluidHandler
+                    || (nte instanceof IInventory && ((IInventory) nte).getSizeInventory() > 0);
+            if (!isMachine) {
                 continue;
+            }
+            if (lockedSide == null && !(nte instanceof ICraftingMachine) && nte instanceof net.minecraft.inventory.ISidedInventory) {
+                int[] acc = ((net.minecraft.inventory.ISidedInventory) nte).getAccessibleSlotsFromSide(d.getOpposite().ordinal());
+                if ((acc == null || acc.length == 0) && !(nte instanceof IFluidHandler)) {
+                    continue;
+                }
             }
             mc++;
             if (icon == null) {
@@ -444,7 +456,13 @@ public class ContainerInterfaceTerminalSA extends Container {
         }
         Block b = w.getBlock(x, y, z);
         if (b != null && Item.getItemFromBlock(b) != null) {
-            return new ItemStack(b, 1, b.damageDropped(w.getBlockMetadata(x, y, z)));
+            int dmg;
+            try {
+                dmg = b.getDamageValue(w, x, y, z);
+            } catch (Throwable ignored) {
+                dmg = b.damageDropped(w.getBlockMetadata(x, y, z));
+            }
+            return new ItemStack(b, 1, dmg);
         }
         return null;
     }
