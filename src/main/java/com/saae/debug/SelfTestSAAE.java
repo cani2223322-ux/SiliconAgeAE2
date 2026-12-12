@@ -512,6 +512,48 @@ public final class SelfTestSAAE {
         check(loaded && restored.customIn[0] != null && restored.customIn[0].stackSize == 6
                 && restored.customFluids[0] != null && restored.customFluids[0].amount == 750,
                 "Custom encoder can reload an existing FluidPatternData for editing");
+
+        // OreDict input variant switching + persistence in TileEncoderSA
+        ItemStack scTin = com.sc.init.ModItems.ingot.stackOf(com.sc.util.Material.TIN);
+        List<ItemStack> tinVars = CoreRecipesSA.oreVariants(scTin);
+        boolean oreOk = "ingotTin".equals(CoreRecipesSA.oreKey(scTin)) && tinVars.size() >= 2;
+        if (oreOk) {
+            ItemStack altTin = tinVars.get(1);
+            TileEncoderSA oreEnc = new TileEncoderSA();
+            oreEnc.setOrePref("ingotTin", altTin);
+            net.minecraft.nbt.NBTTagCompound ot = new net.minecraft.nbt.NBTTagCompound();
+            oreEnc.writeToNBT(ot);
+            TileEncoderSA oreRestored = new TileEncoderSA();
+            oreRestored.readFromNBT(ot);
+            boolean prefSaved = oreRestored.orePrefs.containsKey("ingotTin")
+                    && oreRestored.orePrefs.get("ingotTin").isItemEqual(altTin);
+            // Find any Blast Furnace recipe taking ingotTin (e.g. Nb3Sn)
+            boolean substituted = false, recipeFound = false;
+            for (MachineRecipe mr : CoreRecipesSA.recipes(MachineType.BLAST_FURNACE)) {
+                FluidPatternData baseP = CoreRecipesSA.pattern(mr, 2);
+                boolean hasTin = false;
+                for (ItemStack inS : baseP.inputs) {
+                    if ("ingotTin".equals(CoreRecipesSA.oreKey(inS))) {
+                        hasTin = true;
+                        break;
+                    }
+                }
+                if (hasTin) {
+                    FluidPatternData subP = CoreRecipesSA.pattern(mr, 2, oreRestored.orePrefs);
+                    for (ItemStack inS : subP.inputs) {
+                        if (inS.isItemEqual(altTin)) {
+                            substituted = true;
+                        }
+                    }
+                    recipeFound = CoreRecipesSA.recipeFor(subP) != null;
+                    break;
+                }
+            }
+            check(prefSaved && substituted && recipeFound,
+                    "Encoder OreDict pref (ingotTin -> alt mod) survives NBT, substitutes recipe input and still resolves recipeFor()");
+        } else {
+            check(false, "OreDict variants for ingotTin should contain >=2 entries (got=" + tinVars.size() + ")");
+        }
     }
 
     private static void meSmartCable() {

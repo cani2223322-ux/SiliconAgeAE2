@@ -154,6 +154,11 @@ public final class CoreRecipesSA {
 
     /** The recipe `times` over, as a pattern's data. */
     public static FluidPatternData pattern(MachineRecipe r, int times) {
+        return pattern(r, times, null);
+    }
+
+    /** The recipe `times` over, applying optional per-OreDict preferred items (e.g. ingotTin -> Thermal Foundation). */
+    public static FluidPatternData pattern(MachineRecipe r, int times, Map<String, ItemStack> orePrefs) {
         List<ItemStack> in = new ArrayList<ItemStack>();
         if (r.inputs != null) {
             for (ItemStack s : r.inputs) {
@@ -163,6 +168,9 @@ public final class CoreRecipesSA {
                 ItemStack c = s.copy();
                 if (c.getItemDamage() == OreDictionary.WILDCARD_VALUE) {
                     c.setItemDamage(0);                       // AE2 takes a concrete item out of storage
+                }
+                if (orePrefs != null && !orePrefs.isEmpty()) {
+                    c = applyOrePref(r, c, orePrefs);
                 }
                 c.stackSize = s.stackSize * times;
                 merge(in, c);
@@ -187,6 +195,93 @@ public final class CoreRecipesSA {
             }
         }
         return new FluidPatternData(in, fl, out, sourceKey(r.type), times);
+    }
+
+    /** Shared material OreDict key recognized by Silicon Age machines (or null if none). */
+    public static String oreKey(ItemStack stack) {
+        return com.sc.init.OreRecipes.sharedName(stack);
+    }
+
+    /**
+     * All concrete OreDictionary variants equivalent to `original` (with `original` always first at index 0).
+     * Only variants sharing `oreKey(original)` are returned, matching what Silicon Age machines accept.
+     */
+    public static List<ItemStack> oreVariants(ItemStack original) {
+        List<ItemStack> list = new ArrayList<ItemStack>();
+        if (original == null || original.getItem() == null) {
+            return list;
+        }
+        ItemStack base = original.copy();
+        base.stackSize = 1;
+        if (base.getItemDamage() == OreDictionary.WILDCARD_VALUE) {
+            base.setItemDamage(0);
+        }
+        list.add(base);
+        String key = oreKey(base);
+        if (key == null) {
+            return list;
+        }
+        List<ItemStack> extras = new ArrayList<ItemStack>();
+        for (ItemStack cand : OreDictionary.getOres(key)) {
+            if (cand == null || cand.getItem() == null) {
+                continue;
+            }
+            ItemStack c = cand.copy();
+            c.stackSize = 1;
+            if (c.getItemDamage() == OreDictionary.WILDCARD_VALUE) {
+                c.setItemDamage(0);
+            }
+            if (!containsStack(list, c) && !containsStack(extras, c)) {
+                extras.add(c);
+            }
+        }
+        Collections.sort(extras, new Comparator<ItemStack>() {
+            @Override
+            public int compare(ItemStack a, ItemStack b) {
+                int c = cmpInt(Item.getIdFromItem(a.getItem()), Item.getIdFromItem(b.getItem()));
+                return c != 0 ? c : cmpInt(a.getItemDamage(), b.getItemDamage());
+            }
+        });
+        list.addAll(extras);
+        return list;
+    }
+
+    private static boolean containsStack(List<ItemStack> list, ItemStack target) {
+        for (ItemStack e : list) {
+            if (e.isItemEqual(target) && ItemStack.areItemStackTagsEqual(e, target)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static ItemStack applyOrePref(MachineRecipe r, ItemStack orig, Map<String, ItemStack> orePrefs) {
+        String key = oreKey(orig);
+        if (key == null) {
+            return orig;
+        }
+        ItemStack pref = orePrefs.get(key);
+        if (pref == null || pref.getItem() == null) {
+            return orig;
+        }
+        if (!key.equals(oreKey(pref))) {
+            return orig;
+        }
+        if (r != null && r.type != null && r.type.isSmelter()) {
+            ItemStack smRes = FurnaceRecipes.smelting().getSmeltingResult(pref);
+            if (smRes == null || r.outputs == null || r.outputs.length == 0 || r.outputs[0] == null) {
+                return orig;
+            }
+            if (!smRes.isItemEqual(r.outputs[0])) {
+                String outKey = oreKey(r.outputs[0]);
+                if (outKey == null || !outKey.equals(oreKey(smRes))) {
+                    return orig;
+                }
+            }
+        }
+        ItemStack rep = pref.copy();
+        rep.stackSize = orig.stackSize;
+        return rep;
     }
 
     private static void merge(List<ItemStack> l, ItemStack s) {
@@ -239,18 +334,28 @@ public final class CoreRecipesSA {
     }
 
     static boolean same(FluidPatternData a, FluidPatternData b) {
-        return sameItems(a.inputs, b.inputs) && sameItems(a.outputs, b.outputs) && sameFluids(a.fluids, b.fluids);
+        return sameItems(a.inputs, b.inputs, true) && sameItems(a.outputs, b.outputs, false) && sameFluids(a.fluids, b.fluids);
     }
 
-    private static boolean sameItems(List<ItemStack> a, List<ItemStack> b) {
+    private static boolean sameItems(List<ItemStack> a, List<ItemStack> b, boolean allowOre) {
         if (a.size() != b.size()) {
             return false;
         }
         for (int i = 0; i < a.size(); i++) {
             ItemStack x = a.get(i), y = b.get(i);
-            if (!x.isItemEqual(y) || !ItemStack.areItemStackTagsEqual(x, y) || x.stackSize != y.stackSize) {
+            if (x.stackSize != y.stackSize) {
                 return false;
             }
+            if (x.isItemEqual(y) && ItemStack.areItemStackTagsEqual(x, y)) {
+                continue;
+            }
+            if (allowOre) {
+                String kx = oreKey(x), ky = oreKey(y);
+                if (kx != null && kx.equals(ky)) {
+                    continue;
+                }
+            }
+            return false;
         }
         return true;
     }

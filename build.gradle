@@ -11,7 +11,7 @@ buildscript {
 
 apply plugin: 'forge'
 
-version = "0.1.28"
+version = "0.1.29"
 group = "com.saae"
 archivesBaseName = "SiliconAgeAE2"
 

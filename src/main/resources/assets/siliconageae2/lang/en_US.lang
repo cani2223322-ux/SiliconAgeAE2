@@ -428,3 +428,6 @@ saae.mtool.gui.tip.stored=Stored: %s / %s AE
 saae.mtool.gui.tip.nodes=Total grid nodes: %s
 saae.mtool.tr.up=step-up
 saae.mtool.tr.down=step-down
+
+saae.enc.ore.variant=OreDict [%s/%s]: %s
+saae.enc.ore.hint=LMB/RMB — switch mod (MMB — reset; saved for all recipes)

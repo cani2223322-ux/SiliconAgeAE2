@@ -428,3 +428,6 @@ saae.mtool.gui.tip.stored=Буфер: %s / %s AE
 saae.mtool.gui.tip.nodes=Всего узлов в сети: %s
 saae.mtool.tr.up=повыш.
 saae.mtool.tr.down=пониж.
+
+saae.enc.ore.variant=OreDict [%s/%s]: %s
+saae.enc.ore.hint=ЛКМ/ПКМ — сменить мод (СКМ — сброс; запоминается для всех рецептов)

@@ -1,6 +1,8 @@
 package com.saae.gui;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import com.saae.init.ModSAAE;
 import com.saae.pattern.CoreRecipesSA;
@@ -51,6 +53,7 @@ public class ContainerEncoderSA extends Container {
     public final ItemStack[] clientCustomIn = new ItemStack[TileEncoderSA.CUSTOM_IN];
     public final ItemStack[] clientCustomOut = new ItemStack[TileEncoderSA.CUSTOM_OUT];
     public final FluidStack[] clientCustomFluids = new FluidStack[TileEncoderSA.CUSTOM_FLUIDS];
+    public final Map<String, ItemStack> clientOrePrefs = new LinkedHashMap<String, ItemStack>();
 
     public ContainerEncoderSA(InventoryPlayer inv, TileEncoderSA tile) {
         this.tile = tile;
@@ -88,6 +91,12 @@ public class ContainerEncoderSA extends Container {
         for (int i = 0; i < TileEncoderSA.CUSTOM_FLUIDS; i++) {
             clientCustomFluids[i] = tile.customFluids[i] == null ? null : tile.customFluids[i].copy();
         }
+        clientOrePrefs.clear();
+        for (Map.Entry<String, ItemStack> e : tile.orePrefs.entrySet()) {
+            if (e.getKey() != null && e.getValue() != null) {
+                clientOrePrefs.put(e.getKey(), e.getValue().copy());
+            }
+        }
     }
 
     @Override
@@ -121,6 +130,8 @@ public class ContainerEncoderSA extends Container {
         for (int i = 0; i < TileEncoderSA.CUSTOM_FLUIDS; i++) {
             clientCustomFluids[i] = msg.customFluids[i];
         }
+        clientOrePrefs.clear();
+        clientOrePrefs.putAll(msg.orePrefs);
     }
 
     public void handleCustomAction(EntityPlayerMP p, EncoderNetSA.MsgAction m) {
@@ -146,6 +157,15 @@ public class ContainerEncoderSA extends Container {
             }
             if (d != null) {
                 tile.loadCustomFrom(d);
+            }
+        } else if (m.action == EncoderNetSA.ACT_SET_ORE_PREF) {
+            String key = m.fluidName;
+            if (key != null && !key.isEmpty()) {
+                if (m.stack == null || m.stack.getItem() == null) {
+                    tile.setOrePref(key, null);
+                } else if (key.equals(CoreRecipesSA.oreKey(m.stack))) {
+                    tile.setOrePref(key, m.stack);
+                }
             }
         }
         syncCustomToAll();
@@ -216,7 +236,7 @@ public class ContainerEncoderSA extends Container {
             if (r == null) {
                 return false;
             }
-            d = CoreRecipesSA.pattern(r, mult);
+            d = CoreRecipesSA.pattern(r, mult, tile.orePrefs);
         }
         if (d == null || !d.valid()) {
             return false;

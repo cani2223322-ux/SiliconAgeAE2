@@ -1,7 +1,9 @@
 package com.saae.tile;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import com.saae.pattern.FluidPatternData;
 import com.saae.pattern.ItemFluidPatternSA;
@@ -36,6 +38,24 @@ public class TileEncoderSA extends TileEntity implements IInventory {
     public final ItemStack[] customIn = new ItemStack[CUSTOM_IN];
     public final ItemStack[] customOut = new ItemStack[CUSTOM_OUT];
     public final FluidStack[] customFluids = new FluidStack[CUSTOM_FLUIDS];
+    /** Preferred OreDictionary input items per shared ore key (e.g. "ingotTin" -> Thermal Foundation Tin Ingot). */
+    public final Map<String, ItemStack> orePrefs = new LinkedHashMap<String, ItemStack>();
+
+    public void setOrePref(String oreKey, ItemStack sample) {
+        if (oreKey == null || oreKey.isEmpty()) {
+            return;
+        }
+        if (sample == null || sample.getItem() == null) {
+            if (orePrefs.remove(oreKey) != null) {
+                markDirty();
+            }
+        } else {
+            ItemStack copy = sample.copy();
+            copy.stackSize = 1;
+            orePrefs.put(oreKey, copy);
+            markDirty();
+        }
+    }
 
     public static boolean isBlank(ItemStack s) {
         return s != null && (AEApi.instance().definitions().materials().blankPattern().isSameAs(s)
@@ -248,6 +268,18 @@ public class TileEncoderSA extends TileEntity implements IInventory {
             }
         }
         t.setTag("CustomFl", fl);
+        NBTTagList op = new NBTTagList();
+        for (Map.Entry<String, ItemStack> e : orePrefs.entrySet()) {
+            if (e.getKey() != null && !e.getKey().isEmpty() && e.getValue() != null && e.getValue().getItem() != null) {
+                NBTTagCompound c = new NBTTagCompound();
+                c.setString("K", e.getKey());
+                ItemStack one = e.getValue().copy();
+                one.stackSize = 1;
+                one.writeToNBT(c);
+                op.appendTag(c);
+            }
+        }
+        t.setTag("OrePrefs", op);
     }
 
     @Override
@@ -274,6 +306,17 @@ public class TileEncoderSA extends TileEntity implements IInventory {
             int a = c.getInteger("A");
             if (s < customFluids.length && f != null && a > 0) {
                 customFluids[s] = new FluidStack(f, a);
+            }
+        }
+        orePrefs.clear();
+        NBTTagList op = t.getTagList("OrePrefs", 10);
+        for (int i = 0; i < op.tagCount(); i++) {
+            NBTTagCompound c = op.getCompoundTagAt(i);
+            String k = c.getString("K");
+            ItemStack st = ItemStack.loadItemStackFromNBT(c);
+            if (k != null && !k.isEmpty() && st != null && st.getItem() != null) {
+                st.stackSize = 1;
+                orePrefs.put(k, st);
             }
         }
     }

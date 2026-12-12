@@ -291,6 +291,10 @@ public class GuiEncoderSA extends GuiContainer {
             return;
         }
 
+        if (handlePreviewOreClick(ax, ay, button)) {
+            return;
+        }
+
         super.mouseClicked(mx, my, button);
         machineSearch.mouseClicked(mx, my, button);
         recipeSearch.mouseClicked(mx, my, button);
@@ -654,6 +658,23 @@ public class GuiEncoderSA extends GuiContainer {
         for (int i = 0; i < 9; i++) {
             GuiStyleSA.slot(px + 4 + (i % 3) * 18, py + 4 + (i / 3) * 18);
         }
+        if (!c.clientCustomMode && c.chosen() != null) {
+            FluidPatternData base = CoreRecipesSA.pattern(c.chosen(), 1);
+            for (int i = 0; i < base.inputs.size() && i < 9; i++) {
+                ItemStack orig = base.inputs.get(i);
+                List<ItemStack> vars = CoreRecipesSA.oreVariants(orig);
+                if (vars.size() > 1) {
+                    int sx = px + 4 + (i % 3) * 18, sy = py + 4 + (i / 3) * 18;
+                    String ok = CoreRecipesSA.oreKey(orig);
+                    boolean overridden = ok != null && c.clientOrePrefs.containsKey(ok);
+                    if (overridden) {
+                        drawBorder(sx - 1, sy - 1, 18, 18, GuiStyleSA.CORNER);
+                    }
+                    // Small corner dot indicating OreDict variants are switchable
+                    Gui.drawRect(sx + 13, sy, sx + 16, sy + 3, overridden ? 0xFF52F296 : GuiStyleSA.CORNER);
+                }
+            }
+        }
         for (int i = 0; i < 2; i++) {
             GuiStyleSA.slot(px + 64, py + 4 + i * 27);
         }
@@ -827,6 +848,7 @@ public class GuiEncoderSA extends GuiContainer {
         fontRendererObj.drawString(m, ContainerEncoderSA.RIGHT_X + 113 - fontRendererObj.getStringWidth(m) / 2, 40, GuiStyleSA.LABEL);
 
         FluidPatternData preview = null;
+        FluidPatternData basePreview = null;
         MachineRecipe r = null;
         if (c.clientCustomMode) {
             FluidPatternData cd = c.clientCustomPreview();
@@ -836,11 +858,13 @@ public class GuiEncoderSA extends GuiContainer {
         } else {
             r = c.chosen();
             if (r != null) {
-                preview = CoreRecipesSA.pattern(r, c.mult);
+                basePreview = CoreRecipesSA.pattern(r, c.mult);
+                preview = CoreRecipesSA.pattern(r, c.mult, c.clientOrePrefs);
             }
         }
 
         int px = ContainerEncoderSA.RIGHT_X, py = ContainerEncoderSA.PREVIEW_Y;
+        int hoverOreIdx = -1;
         if (preview != null) {
             GL11.glEnable(GL11.GL_LIGHTING);
             for (int i = 0; i < preview.inputs.size() && i < 9; i++) {
@@ -848,6 +872,7 @@ public class GuiEncoderSA extends GuiContainer {
                 itemWithBigCount(preview.inputs.get(i), ix, iy);
                 if (over(mx, my, ix, iy)) {
                     hoverStack = preview.inputs.get(i);
+                    hoverOreIdx = i;
                 }
             }
             for (int i = 0; i < preview.outputs.size() && i < 4; i++) {
@@ -885,7 +910,17 @@ public class GuiEncoderSA extends GuiContainer {
         if (row != null && row[0] == 1) {
             drawHoveringText(details(all.get(recipes.get(row[1]))), mx - guiLeft, my - guiTop, fontRendererObj);
         } else if (hoverStack != null) {
-            renderToolTip(hoverStack, mx - guiLeft, my - guiTop);
+            if (!c.clientCustomMode && hoverOreIdx >= 0 && basePreview != null && hoverOreIdx < basePreview.inputs.size()) {
+                ItemStack orig = basePreview.inputs.get(hoverOreIdx);
+                List<ItemStack> vars = CoreRecipesSA.oreVariants(orig);
+                if (vars.size() > 1) {
+                    renderOreVariantTip(hoverStack, vars, mx - guiLeft, my - guiTop);
+                } else {
+                    renderToolTip(hoverStack, mx - guiLeft, my - guiTop);
+                }
+            } else {
+                renderToolTip(hoverStack, mx - guiLeft, my - guiTop);
+            }
         } else if (hoverFluid != null) {
             List<String> l = new ArrayList<String>();
             l.add(hoverFluid);
@@ -1077,7 +1112,7 @@ public class GuiEncoderSA extends GuiContainer {
 
     /** The recipe's pattern at the chosen multiplier, line by line, and the tools to put in the machine. */
     List<String> details(MachineRecipe r) {
-        FluidPatternData d = CoreRecipesSA.pattern(r, c.mult);
+        FluidPatternData d = CoreRecipesSA.pattern(r, c.mult, c.clientOrePrefs);
         List<String> out = new ArrayList<String>();
         out.add(LangSAAE.tr("saae.pattern.tip.in"));
         for (ItemStack s : d.inputs) {
@@ -1101,5 +1136,92 @@ public class GuiEncoderSA extends GuiContainer {
             out.add(LangSAAE.tr("saae.gui.defect", Math.round(r.defectChance * 1000F) / 10F));
         }
         return out;
+    }
+
+    private boolean handlePreviewOreClick(int ax, int ay, int button) {
+        MachineRecipe r = c.chosen();
+        if (r == null) {
+            return false;
+        }
+        int px = ContainerEncoderSA.RIGHT_X, py = ContainerEncoderSA.PREVIEW_Y;
+        FluidPatternData base = CoreRecipesSA.pattern(r, 1);
+        FluidPatternData cur = CoreRecipesSA.pattern(r, 1, c.clientOrePrefs);
+        for (int i = 0; i < base.inputs.size() && i < 9; i++) {
+            int sx = px + 4 + (i % 3) * 18, sy = py + 4 + (i / 3) * 18;
+            if (!inRect(ax, ay, sx - 1, sy - 1, 18, 18)) {
+                continue;
+            }
+            ItemStack orig = base.inputs.get(i);
+            String key = CoreRecipesSA.oreKey(orig);
+            List<ItemStack> vars = CoreRecipesSA.oreVariants(orig);
+            if (key == null || vars.size() <= 1) {
+                return false;
+            }
+            ItemStack held = mc.thePlayer == null ? null : mc.thePlayer.inventory.getItemStack();
+            ItemStack chosen = null;
+            if (held != null && held.getItem() != null && key.equals(CoreRecipesSA.oreKey(held))) {
+                ItemStack h = held.copy();
+                h.stackSize = 1;
+                chosen = h.isItemEqual(vars.get(0)) && ItemStack.areItemStackTagsEqual(h, vars.get(0)) ? null : h;
+            } else if (button == 2 || (button == 1 && isShiftKeyDown())) {
+                chosen = null;
+            } else {
+                ItemStack shown = i < cur.inputs.size() ? cur.inputs.get(i) : orig;
+                int curIdx = findVariantIndex(vars, shown);
+                int nextIdx = button == 1 ? (curIdx - 1 + vars.size()) % vars.size() : (curIdx + 1) % vars.size();
+                chosen = nextIdx == 0 ? null : vars.get(nextIdx);
+            }
+            if (chosen == null) {
+                c.clientOrePrefs.remove(key);
+            } else {
+                c.clientOrePrefs.put(key, chosen.copy());
+            }
+            EncoderNetSA.sendToServer(EncoderNetSA.MsgAction.orePref(c.windowId, key, chosen));
+            clickSound();
+            return true;
+        }
+        return false;
+    }
+
+    private static int findVariantIndex(List<ItemStack> vars, ItemStack shown) {
+        if (shown == null) {
+            return 0;
+        }
+        for (int i = 0; i < vars.size(); i++) {
+            if (vars.get(i).isItemEqual(shown) && ItemStack.areItemStackTagsEqual(vars.get(i), shown)) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    @SuppressWarnings("unchecked")
+    private void renderOreVariantTip(ItemStack stack, List<ItemStack> vars, int rx, int ry) {
+        List<String> lines = new ArrayList<String>();
+        List<String> raw = stack.getTooltip(mc.thePlayer, mc.gameSettings.advancedItemTooltips);
+        for (int i = 0; i < raw.size(); i++) {
+            lines.add(i == 0 ? stack.getRarity().rarityColor + raw.get(i) : "\u00a77" + raw.get(i));
+        }
+        int idx = findVariantIndex(vars, stack);
+        lines.add("\u00a7b" + LangSAAE.tr("saae.enc.ore.variant", idx + 1, vars.size(), modNameOf(stack)));
+        lines.add("\u00a77" + LangSAAE.tr("saae.enc.ore.hint"));
+        drawHoveringText(lines, rx, ry, fontRendererObj);
+    }
+
+    private static String modNameOf(ItemStack stack) {
+        if (stack == null || stack.getItem() == null) {
+            return "?";
+        }
+        try {
+            cpw.mods.fml.common.registry.GameRegistry.UniqueIdentifier uid =
+                    cpw.mods.fml.common.registry.GameRegistry.findUniqueIdentifierFor(stack.getItem());
+            if (uid == null || uid.modId == null || uid.modId.isEmpty()) {
+                return "Minecraft";
+            }
+            cpw.mods.fml.common.ModContainer mc = cpw.mods.fml.common.Loader.instance().getIndexedModList().get(uid.modId);
+            return mc != null && mc.getName() != null && !mc.getName().isEmpty() ? mc.getName() : uid.modId;
+        } catch (Throwable ignored) {
+            return "?";
+        }
     }
 }

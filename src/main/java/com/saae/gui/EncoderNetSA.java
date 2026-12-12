@@ -1,5 +1,8 @@
 package com.saae.gui;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 import com.saae.tile.TileEncoderSA;
 
 import cpw.mods.fml.common.network.ByteBufUtils;
@@ -30,6 +33,7 @@ public final class EncoderNetSA {
     public static final int ACT_SET_FLUID = 3;
     public static final int ACT_CLEAR = 4;
     public static final int ACT_LOAD = 5;
+    public static final int ACT_SET_ORE_PREF = 6;
 
     private EncoderNetSA() {
     }
@@ -103,6 +107,19 @@ public final class EncoderNetSA {
             return m;
         }
 
+        public static MsgAction orePref(int win, String oreKey, ItemStack stack) {
+            MsgAction m = new MsgAction();
+            m.windowId = win;
+            m.action = ACT_SET_ORE_PREF;
+            m.fluidName = oreKey == null ? "" : oreKey;
+            if (stack != null && stack.getItem() != null) {
+                ItemStack c = stack.copy();
+                c.stackSize = 1;
+                m.stack = c;
+            }
+            return m;
+        }
+
         @Override
         public void toBytes(ByteBuf buf) {
             buf.writeInt(windowId);
@@ -147,6 +164,7 @@ public final class EncoderNetSA {
         public final ItemStack[] customIn = new ItemStack[TileEncoderSA.CUSTOM_IN];
         public final ItemStack[] customOut = new ItemStack[TileEncoderSA.CUSTOM_OUT];
         public final FluidStack[] customFluids = new FluidStack[TileEncoderSA.CUSTOM_FLUIDS];
+        public final Map<String, ItemStack> orePrefs = new LinkedHashMap<String, ItemStack>();
 
         public MsgSync() {
         }
@@ -163,6 +181,11 @@ public final class EncoderNetSA {
             }
             for (int i = 0; i < TileEncoderSA.CUSTOM_FLUIDS; i++) {
                 m.customFluids[i] = t.customFluids[i] == null ? null : t.customFluids[i].copy();
+            }
+            for (Map.Entry<String, ItemStack> e : t.orePrefs.entrySet()) {
+                if (e.getKey() != null && e.getValue() != null) {
+                    m.orePrefs.put(e.getKey(), e.getValue().copy());
+                }
             }
             return m;
         }
@@ -183,6 +206,14 @@ public final class EncoderNetSA {
                     buf.writeBoolean(false);
                 }
             }
+            buf.writeShort(Math.min(orePrefs.size(), 256));
+            int sent = 0;
+            for (Map.Entry<String, ItemStack> e : orePrefs.entrySet()) {
+                if (sent >= 256) break;
+                ByteBufUtils.writeUTF8String(buf, e.getKey());
+                ByteBufUtils.writeItemStack(buf, e.getValue());
+                sent++;
+            }
         }
 
         @Override
@@ -201,6 +232,18 @@ public final class EncoderNetSA {
                     customFluids[i] = (f != null && amt > 0) ? new FluidStack(f, amt) : null;
                 } else {
                     customFluids[i] = null;
+                }
+            }
+            orePrefs.clear();
+            if (buf.readableBytes() >= 2) {
+                int n = buf.readUnsignedShort();
+                for (int i = 0; i < n; i++) {
+                    String k = ByteBufUtils.readUTF8String(buf);
+                    ItemStack st = ByteBufUtils.readItemStack(buf);
+                    if (k != null && !k.isEmpty() && st != null && st.getItem() != null) {
+                        st.stackSize = 1;
+                        orePrefs.put(k, st);
+                    }
                 }
             }
         }
