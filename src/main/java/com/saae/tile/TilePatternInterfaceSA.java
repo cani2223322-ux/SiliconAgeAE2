@@ -670,6 +670,8 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
     private final List<List<FluidStack>> expectedFluids = new ArrayList<List<FluidStack>>();
     /** The sides whose machines got jobs (the by-products are taken from them while the machine stands there). */
     private final boolean[] served = new boolean[6];
+    /** Per side: consecutive empty collect polls for foreign ISidedInventory machines (clears stale want after ~5 min). */
+    private final int[] foreignIdle = new int[6];
     /** Items taken out of machines so far, mB of fluids (the screen). */
     public int collected, collectedMb;
     /** «Забирать побочные продукты»: everything in the served machines' output slots and output tanks, not only what was ordered. */
@@ -687,22 +689,30 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         markDirty();
     }
 
-    /** A job went to the machine on side `dir`: its outputs are taken out as they come (only the core's machines). */
+    /** A job went to the machine on side `dir`: its outputs are taken out as they come (SA machines & foreign ISidedInventory). */
     void expect(int dir, FluidPatternData d) {
-        if (machineAt(dir) == null || d == null) {
+        if (d == null) {
             return;
         }
-        served[dir] = true;
-        for (FluidStack f : com.saae.pattern.CoreRecipesSA.fluidOutputsFor(d)) {
-            boolean merged = false;
-            for (FluidStack e : expectedFluids.get(dir)) {
-                if (!merged && e.isFluidEqual(f)) {
-                    e.amount += f.amount;
-                    merged = true;
+        com.sc.tileentity.TileEntityMachineSC saMachine = machineAt(dir);
+        TileEntity te = saMachine != null ? saMachine : neighbour(ForgeDirection.getOrientation(dir));
+        if (saMachine == null && !(te instanceof ISidedInventory)) {
+            return;
+        }
+        foreignIdle[dir] = 0;
+        if (saMachine != null) {
+            served[dir] = true;
+            for (FluidStack f : com.saae.pattern.CoreRecipesSA.fluidOutputsFor(d)) {
+                boolean merged = false;
+                for (FluidStack e : expectedFluids.get(dir)) {
+                    if (!merged && e.isFluidEqual(f)) {
+                        e.amount += f.amount;
+                        merged = true;
+                    }
                 }
-            }
-            if (!merged) {
-                expectedFluids.get(dir).add(f.copy());
+                if (!merged) {
+                    expectedFluids.get(dir).add(f.copy());
+                }
             }
         }
         for (ItemStack o : d.outputs) {
@@ -760,10 +770,22 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
             }
             com.sc.tileentity.TileEntityMachineSC m = machineAt(dir);
             if (m == null) {
+                TileEntity foreign = neighbour(ForgeDirection.getOrientation(dir));
+                if (foreign instanceof ISidedInventory && !want.isEmpty()) {
+                    if (collectForeign((ISidedInventory) foreign, dir, want, items, src)) {
+                        foreignIdle[dir] = 0;
+                        markDirty();
+                    } else if (++foreignIdle[dir] > 600) {
+                        want.clear();
+                        foreignIdle[dir] = 0;
+                    }
+                    continue;
+                }
                 want.clear();
                 wantFl.clear();
                 scrapOwed[dir] = 0;
                 served[dir] = false;
+                foreignIdle[dir] = 0;
                 continue;
             }
             boolean took = collectFluids(m, wantFl, all, fluidStore, src);
@@ -810,6 +832,55 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
                 markDirty();
             }
         }
+    }
+
+    /** Collects strictly expected pattern outputs from a foreign mod's ISidedInventory (IC2, Thermal, EnderIO, vanilla furnace). */
+    private boolean collectForeign(ISidedInventory sided, int dir, List<ItemStack> want,
+                                   IMEMonitor<IAEItemStack> items, MachineSource src) {
+        int face = ForgeDirection.getOrientation(dir).getOpposite().ordinal();
+        int[] sides = face == 0 ? new int[]{0} : new int[]{face, 0};
+        boolean took = false;
+        for (int side : sides) {
+            int[] slots = sided.getAccessibleSlotsFromSide(side);
+            if (slots == null) {
+                continue;
+            }
+            for (int slot : slots) {
+                ItemStack s = sided.getStackInSlot(slot);
+                if (s == null || s.stackSize <= 0 || !sided.canExtractItem(slot, s, side)) {
+                    continue;
+                }
+                ItemStack e = null;
+                for (ItemStack w : want) {
+                    if (w.isItemEqual(s) && ItemStack.areItemStackTagsEqual(w, s)) {
+                        e = w;
+                        break;
+                    }
+                }
+                if (e == null) {
+                    continue;
+                }
+                int n = Math.min(s.stackSize, e.stackSize);
+                if (n <= 0) {
+                    continue;
+                }
+                ItemStack out = s.copy();
+                out.stackSize = n;
+                IAEItemStack left = items.injectItems(AEApi.instance().storage().createItemStack(out), Actionable.MODULATE, src);
+                int moved = n - (left == null ? 0 : (int) left.getStackSize());
+                if (moved <= 0) {
+                    continue;
+                }
+                sided.decrStackSize(slot, moved);
+                e.stackSize -= moved;
+                if (e.stackSize <= 0) {
+                    want.remove(e);
+                }
+                collected = Math.min(collected + moved, 32767);
+                took = true;
+            }
+        }
+        return took;
     }
 
     /** The machine's output tanks into the ME fluid storage: the recipe's fluids as far as they are owed, with `all` - whatever is there. */

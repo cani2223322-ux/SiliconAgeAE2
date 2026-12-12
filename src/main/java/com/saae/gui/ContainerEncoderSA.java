@@ -10,17 +10,20 @@ import com.sc.machine.MachineRecipe;
 import com.sc.machine.MachineType;
 
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.inventory.Container;
 import net.minecraft.inventory.ICrafting;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
+import net.minecraftforge.fluids.Fluid;
+import net.minecraftforge.fluids.FluidRegistry;
+import net.minecraftforge.fluids.FluidStack;
 
 /**
- * The Fluid Pattern Encoder's screen: a list of machines on the left, the chosen machine's recipes in the middle
- * (both searched and scrolled on the client), the pattern slots, the multiplier and Encode on the right. The choice
- * lives here on the server. Buttons come as enchantItem ids - one byte, so a machine or recipe number is sent as two
- * latch packets (high 5 bits, low 6 bits) and then the command; the state goes back as progress-bar ints.
+ * The Fluid Pattern Encoder's screen:
+ * - Mode 0 (Recipes): Silicon Age machine list (including Electric/Induction Furnaces) + recipe list.
+ * - Mode 1 (Custom): AE2-style manual 3x3 item inputs, 2 optional fluid/gas inputs, 2x2 item outputs for any mod.
  */
 public class ContainerEncoderSA extends Container {
 
@@ -43,8 +46,16 @@ public class ContainerEncoderSA extends Container {
     private int latch;
     private final int[] sent = {-2, -2, -2};
 
+    // Client-side synced copy of the manual custom mode
+    public boolean clientCustomMode;
+    public final ItemStack[] clientCustomIn = new ItemStack[TileEncoderSA.CUSTOM_IN];
+    public final ItemStack[] clientCustomOut = new ItemStack[TileEncoderSA.CUSTOM_OUT];
+    public final FluidStack[] clientCustomFluids = new FluidStack[TileEncoderSA.CUSTOM_FLUIDS];
+
     public ContainerEncoderSA(InventoryPlayer inv, TileEncoderSA tile) {
         this.tile = tile;
+        this.clientCustomMode = tile.customMode;
+        copyFromTile();
         addSlotToContainer(new Slot(tile, TileEncoderSA.SLOT_BLANK, BLANK_X, BLANK_Y) {
             @Override
             public boolean isItemValid(ItemStack s) {
@@ -65,6 +76,88 @@ public class ContainerEncoderSA extends Container {
         for (int c = 0; c < 9; c++) {
             addSlotToContainer(new Slot(inv, c, INV_X + c * 18, HOTBAR_Y));
         }
+    }
+
+    private void copyFromTile() {
+        for (int i = 0; i < TileEncoderSA.CUSTOM_IN; i++) {
+            clientCustomIn[i] = tile.customIn[i] == null ? null : tile.customIn[i].copy();
+        }
+        for (int i = 0; i < TileEncoderSA.CUSTOM_OUT; i++) {
+            clientCustomOut[i] = tile.customOut[i] == null ? null : tile.customOut[i].copy();
+        }
+        for (int i = 0; i < TileEncoderSA.CUSTOM_FLUIDS; i++) {
+            clientCustomFluids[i] = tile.customFluids[i] == null ? null : tile.customFluids[i].copy();
+        }
+    }
+
+    @Override
+    public void addCraftingToCrafters(ICrafting crafter) {
+        super.addCraftingToCrafters(crafter);
+        if (crafter instanceof EntityPlayerMP && tile.getWorldObj() != null && !tile.getWorldObj().isRemote) {
+            EncoderNetSA.sendToPlayer(EncoderNetSA.MsgSync.from(windowId, tile), (EntityPlayerMP) crafter);
+        }
+    }
+
+    public void syncCustomToAll() {
+        if (tile.getWorldObj() == null || tile.getWorldObj().isRemote) {
+            return;
+        }
+        EncoderNetSA.MsgSync pkt = EncoderNetSA.MsgSync.from(windowId, tile);
+        for (Object o : crafters) {
+            if (o instanceof EntityPlayerMP) {
+                EncoderNetSA.sendToPlayer(pkt, (EntityPlayerMP) o);
+            }
+        }
+    }
+
+    public void applyCustomSync(EncoderNetSA.MsgSync msg) {
+        this.clientCustomMode = msg.customMode;
+        for (int i = 0; i < TileEncoderSA.CUSTOM_IN; i++) {
+            clientCustomIn[i] = msg.customIn[i];
+        }
+        for (int i = 0; i < TileEncoderSA.CUSTOM_OUT; i++) {
+            clientCustomOut[i] = msg.customOut[i];
+        }
+        for (int i = 0; i < TileEncoderSA.CUSTOM_FLUIDS; i++) {
+            clientCustomFluids[i] = msg.customFluids[i];
+        }
+    }
+
+    public void handleCustomAction(EntityPlayerMP p, EncoderNetSA.MsgAction m) {
+        if (!canInteractWith(p)) {
+            return;
+        }
+        if (m.action == EncoderNetSA.ACT_SET_MODE) {
+            tile.customMode = m.slot != 0;
+            tile.markDirty();
+        } else if (m.action == EncoderNetSA.ACT_SET_IN) {
+            tile.setCustomItem(false, m.slot, m.stack, m.amount);
+        } else if (m.action == EncoderNetSA.ACT_SET_OUT) {
+            tile.setCustomItem(true, m.slot, m.stack, m.amount);
+        } else if (m.action == EncoderNetSA.ACT_SET_FLUID) {
+            Fluid f = m.fluidName == null || m.fluidName.isEmpty() ? null : FluidRegistry.getFluid(m.fluidName);
+            tile.setCustomFluid(m.slot, (f != null && m.amount > 0) ? new FluidStack(f, m.amount) : null);
+        } else if (m.action == EncoderNetSA.ACT_CLEAR) {
+            tile.clearCustom();
+        } else if (m.action == EncoderNetSA.ACT_LOAD) {
+            FluidPatternData d = FluidPatternData.read(tile.getStackInSlot(TileEncoderSA.SLOT_OUT));
+            if (d == null) {
+                d = FluidPatternData.read(tile.getStackInSlot(TileEncoderSA.SLOT_BLANK));
+            }
+            if (d != null) {
+                tile.loadCustomFrom(d);
+            }
+        }
+        syncCustomToAll();
+    }
+
+    /** Client-side preview of the custom pattern at the current multiplier. */
+    public FluidPatternData clientCustomPreview() {
+        TileEncoderSA tmp = new TileEncoderSA();
+        for (int i = 0; i < TileEncoderSA.CUSTOM_IN; i++) tmp.customIn[i] = clientCustomIn[i];
+        for (int i = 0; i < TileEncoderSA.CUSTOM_OUT; i++) tmp.customOut[i] = clientCustomOut[i];
+        for (int i = 0; i < TileEncoderSA.CUSTOM_FLUIDS; i++) tmp.customFluids[i] = clientCustomFluids[i];
+        return tmp.customPattern(mult);
     }
 
     public MachineType type() {
@@ -109,15 +202,23 @@ public class ContainerEncoderSA extends Container {
         return true;
     }
 
-    /** One blank pattern in, the chosen recipe's Fluid Pattern out (the output slot must be empty). */
-    boolean encode() {
-        MachineRecipe r = chosen();
+    /** One blank pattern in, the chosen recipe's (or custom) Fluid Pattern out (the output slot must be empty). */
+    public boolean encode() {
         ItemStack blank = tile.getStackInSlot(TileEncoderSA.SLOT_BLANK);
-        if (r == null || blank == null || tile.getStackInSlot(TileEncoderSA.SLOT_OUT) != null) {
+        if (blank == null || tile.getStackInSlot(TileEncoderSA.SLOT_OUT) != null) {
             return false;
         }
-        FluidPatternData d = CoreRecipesSA.pattern(r, mult);
-        if (!d.valid()) {
+        FluidPatternData d;
+        if (tile.customMode) {
+            d = tile.customPattern(mult);
+        } else {
+            MachineRecipe r = chosen();
+            if (r == null) {
+                return false;
+            }
+            d = CoreRecipesSA.pattern(r, mult);
+        }
+        if (d == null || !d.valid()) {
             return false;
         }
         ItemStack out = new ItemStack(ModSAAE.fluidPattern);

@@ -52,6 +52,7 @@ public final class SelfTestSAAE {
             disposalTank();
             patternInterfacePart();
             interfaceTerminal();
+            customEncoder();
             meSmartCable();
         } catch (Throwable t) {
             failed++;
@@ -213,8 +214,19 @@ public final class SelfTestSAAE {
 
     private static void coreRecipes() {
         List<MachineType> types = CoreRecipesSA.types();
-        check(types.contains(MachineType.CHEM_REACTOR) && types.contains(MachineType.CVD_CHAMBER) && types.contains(MachineType.WIRE_SAW),
-                "the encoder lists the chemical reactor, the CVD chamber and the wire saw (" + types.size() + " machines)");
+        check(types.contains(MachineType.CHEM_REACTOR) && types.contains(MachineType.CVD_CHAMBER)
+                && types.contains(MachineType.WIRE_SAW) && types.contains(MachineType.ELECTRIC_FURNACE)
+                && types.contains(MachineType.INDUCTION_FURNACE),
+                "the encoder lists the chemical reactor, CVD, wire saw, Electric Furnace and Induction Furnace (" + types.size() + " machines)");
+        boolean sawIronSmelt = false;
+        for (MachineRecipe r : CoreRecipesSA.recipes(MachineType.INDUCTION_FURNACE)) {
+            if (r.outputs != null && r.outputs.length > 0 && r.outputs[0].getItem() == Items.iron_ingot) {
+                sawIronSmelt = true;
+                break;
+            }
+        }
+        check(sawIronSmelt && !CoreRecipesSA.recipes(MachineType.ELECTRIC_FURNACE).isEmpty(),
+                "Electric Furnace and Induction Furnace expose FurnaceRecipes smelting list (iron ingot found)");
         boolean cvd = false, saw = false, gasOnly = false;
         for (MachineRecipe r : CoreRecipesSA.recipes(MachineType.CVD_CHAMBER)) {
             FluidPatternData d = CoreRecipesSA.pattern(r, 3);
@@ -470,6 +482,35 @@ public final class SelfTestSAAE {
             }
         }
         check(foundRecipe, "ME Improved Interface Terminal mixed AE2+SiliconAge crafting recipe is registered");
+    }
+
+    private static void customEncoder() {
+        TileEncoderSA enc = new TileEncoderSA();
+        enc.customMode = true;
+        enc.setCustomItem(false, 0, new ItemStack(Items.iron_ingot), 2);
+        enc.setCustomItem(true, 0, new ItemStack(Items.diamond), 1);
+        enc.setCustomFluid(0, new FluidStack(FluidRegistry.WATER, 250));
+        FluidPatternData d = enc.customPattern(3);
+        check(d != null && d.valid() && d.inputs.size() == 1 && d.inputs.get(0).stackSize == 6
+                && d.fluids.size() == 1 && d.fluids.get(0).amount == 750
+                && d.outputs.size() == 1 && d.outputs.get(0).stackSize == 3
+                && "saae.pattern.custom".equals(d.source),
+                "Custom encoder builds valid scaled FluidPatternData (x3: 6 iron + 750 mB water -> 3 diamond)");
+        net.minecraft.nbt.NBTTagCompound tag = new net.minecraft.nbt.NBTTagCompound();
+        enc.writeToNBT(tag);
+        TileEncoderSA restored = new TileEncoderSA();
+        restored.readFromNBT(tag);
+        check(restored.customMode && restored.customIn[0] != null && restored.customIn[0].stackSize == 2
+                && restored.customOut[0] != null && restored.customOut[0].getItem() == Items.diamond
+                && restored.customFluids[0] != null && restored.customFluids[0].amount == 250,
+                "Custom encoder draft (items, fluid, mode) survives NBT round-trip");
+        ItemStack pat = new ItemStack(ModSAAE.fluidPattern);
+        d.write(pat);
+        restored.clearCustom();
+        boolean loaded = restored.loadCustomFrom(FluidPatternData.read(pat));
+        check(loaded && restored.customIn[0] != null && restored.customIn[0].stackSize == 6
+                && restored.customFluids[0] != null && restored.customFluids[0].amount == 750,
+                "Custom encoder can reload an existing FluidPatternData for editing");
     }
 
     private static void meSmartCable() {

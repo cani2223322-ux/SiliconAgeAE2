@@ -27,6 +27,7 @@ public class CommonProxySAAE implements IGuiHandler {
         com.saae.gui.DisposalActionSA.register();
         com.saae.gui.FluidTerminalNetSA.register();
         com.saae.gui.InterfaceTerminalNetSA.register();
+        com.saae.gui.EncoderNetSA.register();
         NetworkRegistry.INSTANCE.registerGuiHandler(SAAEMod.instance, this);
         ModSAAE.recipes();
     }

@@ -2,15 +2,19 @@ package com.saae.pattern;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 import com.sc.item.ItemToolSC;
 import com.sc.machine.MachineRecipe;
 import com.sc.machine.MachineType;
 import com.sc.machine.RecipeRegistry;
 
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.crafting.FurnaceRecipes;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.oredict.OreDictionary;
 
@@ -43,6 +47,9 @@ public final class CoreRecipesSA {
     }
 
     public static List<MachineRecipe> recipes(MachineType t) {
+        if (t != null && t.isSmelter()) {
+            return smelterRecipes(t);
+        }
         List<MachineRecipe> out = new ArrayList<MachineRecipe>();
         List<MachineRecipe> all = RecipeRegistry.recipesFor(t);
         if (all == null) {
@@ -54,6 +61,81 @@ public final class CoreRecipesSA {
             }
         }
         return out;
+    }
+
+    private static int cachedSmeltSize = -1;
+    private static List<MachineRecipe> cachedElecSmelt, cachedIndSmelt;
+
+    /**
+     * Electric Furnace and Induction Furnace smelt vanilla FurnaceRecipes rather than RecipeRegistry entries.
+     * Build a deterministically sorted list so server and client agree on recipe indices.
+     */
+    @SuppressWarnings("unchecked")
+    private static synchronized List<MachineRecipe> smelterRecipes(MachineType t) {
+        Map<ItemStack, ItemStack> map = FurnaceRecipes.smelting().getSmeltingList();
+        if (map == null || map.isEmpty()) {
+            return Collections.emptyList();
+        }
+        int sz = map.size();
+        if (sz != cachedSmeltSize) {
+            cachedSmeltSize = sz;
+            cachedElecSmelt = null;
+            cachedIndSmelt = null;
+        }
+        if (t == MachineType.ELECTRIC_FURNACE && cachedElecSmelt != null) {
+            return cachedElecSmelt;
+        }
+        if (t == MachineType.INDUCTION_FURNACE && cachedIndSmelt != null) {
+            return cachedIndSmelt;
+        }
+        List<MachineRecipe> out = new ArrayList<MachineRecipe>();
+        int ticks = t == MachineType.INDUCTION_FURNACE ? 67 : 100;
+        for (Map.Entry<ItemStack, ItemStack> e : map.entrySet()) {
+            ItemStack in = e.getKey();
+            ItemStack res = e.getValue();
+            if (in == null || res == null || in.getItem() == null || res.getItem() == null
+                    || in.stackSize <= 0 || res.stackSize <= 0) {
+                continue;
+            }
+            ItemStack inCopy = in.copy();
+            if (inCopy.getItemDamage() == OreDictionary.WILDCARD_VALUE) {
+                inCopy.setItemDamage(0);
+            }
+            ItemStack resCopy = res.copy();
+            if (resCopy.getItemDamage() == OreDictionary.WILDCARD_VALUE) {
+                resCopy.setItemDamage(0);
+            }
+            MachineRecipe mr = new MachineRecipe(t, new ItemStack[]{inCopy}, null, null,
+                    new ItemStack[]{resCopy}, null, null, ticks, 0F);
+            if (usable(mr)) {
+                out.add(mr);
+            }
+        }
+        Collections.sort(out, new Comparator<MachineRecipe>() {
+            @Override
+            public int compare(MachineRecipe a, MachineRecipe b) {
+                ItemStack ao = a.outputs[0], bo = b.outputs[0];
+                int c = cmpInt(Item.getIdFromItem(ao.getItem()), Item.getIdFromItem(bo.getItem()));
+                if (c != 0) return c;
+                c = cmpInt(ao.getItemDamage(), bo.getItemDamage());
+                if (c != 0) return c;
+                ItemStack ai = a.inputs[0], bi = b.inputs[0];
+                c = cmpInt(Item.getIdFromItem(ai.getItem()), Item.getIdFromItem(bi.getItem()));
+                if (c != 0) return c;
+                return cmpInt(ai.getItemDamage(), bi.getItemDamage());
+            }
+        });
+        List<MachineRecipe> unmod = Collections.unmodifiableList(out);
+        if (t == MachineType.ELECTRIC_FURNACE) {
+            cachedElecSmelt = unmod;
+        } else if (t == MachineType.INDUCTION_FURNACE) {
+            cachedIndSmelt = unmod;
+        }
+        return unmod;
+    }
+
+    private static int cmpInt(int a, int b) {
+        return a < b ? -1 : (a == b ? 0 : 1);
     }
 
     static boolean usable(MachineRecipe r) {
