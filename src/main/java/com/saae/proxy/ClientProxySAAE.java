@@ -25,6 +25,7 @@ public class ClientProxySAAE extends CommonProxySAAE {
         super.preInit(e);
         MinecraftForge.EVENT_BUS.register(new com.saae.part.PartFluidTerminalSA.TextureHooks());
         MinecraftForge.EVENT_BUS.register(new com.saae.part.PartPatternInterfaceSA.TextureHooks());
+        MinecraftForge.EVENT_BUS.register(new com.saae.conduit.MeConduitImplSA.TextureHooks());
     }
 
     @Override
@@ -35,6 +36,10 @@ public class ClientProxySAAE extends CommonProxySAAE {
         }
         if (ModSAAE.patternInterfacePart instanceof IPartItem) {
             AEApi.instance().partHelper().setItemBusRenderer((IPartItem) ModSAAE.patternInterfacePart);
+        }
+        if (ModSAAE.meSmartCable != null) {
+            net.minecraftforge.client.MinecraftForgeClient.registerItemRenderer(
+                    ModSAAE.meSmartCable, new com.saae.conduit.RenderMeSmartCableItemSA());
         }
     }
 

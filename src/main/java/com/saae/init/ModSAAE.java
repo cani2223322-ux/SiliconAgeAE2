@@ -15,7 +15,9 @@ import net.minecraft.creativetab.CreativeTabs;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraftforge.oredict.OreDictionary;
 import net.minecraftforge.oredict.ShapedOreRecipe;
+import net.minecraftforge.oredict.ShapelessOreRecipe;
 
 /** The addon's blocks, items, tile entities, screens' ids and recipes. */
 public final class ModSAAE {
@@ -37,6 +39,7 @@ public final class ModSAAE {
     public static Item drop;
     public static Item fluidTerminal;
     public static Item patternInterfacePart;
+    public static Item meSmartCable;
 
     private ModSAAE() {
     }
@@ -62,6 +65,9 @@ public final class ModSAAE {
         GameRegistry.registerItem(fluidTerminal, "fluidTerminal");
         patternInterfacePart = new com.saae.part.ItemPatternInterfacePartSA();
         GameRegistry.registerItem(patternInterfacePart, "patternInterfacePart");
+        meSmartCable = new com.saae.conduit.ItemMeSmartCableSA();
+        GameRegistry.registerItem(meSmartCable, "meSmartCable");
+        com.sc.conduit.MeConduitBridgeSC.set(new com.saae.conduit.MeConduitImplSA());
         disposalTank = new com.saae.block.BlockDisposalTankSA();
         GameRegistry.registerBlock(disposalTank, ItemBlockTipSAAE.class, "disposalTank");
         GameRegistry.registerTileEntity(com.saae.tile.TileDisposalTankSA.class, ReferenceSAAE.MODID + ".disposalTank");
@@ -109,5 +115,30 @@ public final class ModSAAE {
                     "SAS", "LDE", "SKS",
                     'S', steel, 'A', annihilation, 'L', logic, 'D', baseDisposal, 'E', eng, 'K', transistor));
         }
+        ItemStack aeSmart = AEApi.instance().definitions().parts().cableSmart().stack(appeng.api.util.AEColor.Transparent, 1);
+        if (aeSmart != null && com.sc.init.ModItems.ingot != null && com.sc.init.ModItems.siliconMaterial != null) {
+            ItemStack steel = com.sc.init.ModItems.ingot.stackOf(com.sc.util.Material.STEEL);
+            ItemStack die = com.sc.init.ModItems.siliconMaterial.stackOf(com.sc.util.SiliconMaterial.DIE);
+            ItemStack outFluix = new ItemStack(meSmartCable, 8, com.sc.conduit.MeConduitBridgeSC.COLOR_FLUIX);
+            GameRegistry.addRecipe(new ShapedOreRecipe(outFluix,
+                    "CCC", "SDS", "CCC",
+                    'C', aeSmart, 'S', steel, 'D', die));
+        }
+        String[] dyes = {
+            "dyeWhite", "dyeOrange", "dyeMagenta", "dyeLightBlue",
+            "dyeYellow", "dyeLime", "dyePink", "dyeGray",
+            "dyeLightGray", "dyeCyan", "dyePurple", "dyeBlue",
+            "dyeBrown", "dyeGreen", "dyeRed", "dyeBlack"
+        };
+        ItemStack anyCable = new ItemStack(meSmartCable, 1, OreDictionary.WILDCARD_VALUE);
+        for (int c = 0; c < dyes.length; c++) {
+            GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(meSmartCable, 8, c),
+                    "CCC", "CDC", "CCC", 'C', anyCable, 'D', dyes[c]));
+            GameRegistry.addRecipe(new ShapelessOreRecipe(new ItemStack(meSmartCable, 1, c),
+                    anyCable, dyes[c]));
+        }
+        GameRegistry.addRecipe(new ShapelessOreRecipe(
+                new ItemStack(meSmartCable, 1, com.sc.conduit.MeConduitBridgeSC.COLOR_FLUIX),
+                anyCable, new ItemStack(Items.water_bucket)));
     }
 }

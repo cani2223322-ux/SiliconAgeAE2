@@ -51,6 +51,7 @@ public final class SelfTestSAAE {
             fluidTerminal();
             disposalTank();
             patternInterfacePart();
+            meSmartCable();
         } catch (Throwable t) {
             failed++;
             System.out.println("[SAAE-TEST] FAIL crashed: " + t);
@@ -441,6 +442,48 @@ public final class SelfTestSAAE {
             }
         }
         check(blockToPart && partToBlock, "1x1 shapeless conversion recipes Block <-> Flat Panel are registered");
+    }
+
+    private static void meSmartCable() {
+        check(ModSAAE.meSmartCable instanceof com.saae.conduit.ItemMeSmartCableSA
+                        && com.sc.conduit.MeConduitBridgeSC.get() instanceof com.saae.conduit.MeConduitImplSA,
+                "Improved ME Smart Cable item and MeConduitBridgeSC are registered");
+        com.sc.tileentity.TileEntityConduitBundleSC b = new com.sc.tileentity.TileEntityConduitBundleSC();
+        boolean all4 = b.addPart(com.sc.conduit.ConduitKind.CABLE, com.sc.energy.CableType.SUPERCONDUCTOR.ordinal())
+                && b.addPart(com.sc.conduit.ConduitKind.PIPE, com.sc.util.PipeType.PTFE.ordinal())
+                && b.addPart(com.sc.conduit.ConduitKind.TUBE, 0)
+                && b.addPart(com.sc.conduit.ConduitKind.ME, 9);
+        net.minecraft.nbt.NBTTagCompound tag = new net.minecraft.nbt.NBTTagCompound();
+        b.writeToNBT(tag);
+        com.sc.tileentity.TileEntityConduitBundleSC back = new com.sc.tileentity.TileEntityConduitBundleSC();
+        back.readFromNBT(tag);
+        check(all4 && back.has(com.sc.conduit.ConduitKind.CABLE)
+                        && back.has(com.sc.conduit.ConduitKind.PIPE)
+                        && back.has(com.sc.conduit.ConduitKind.TUBE)
+                        && back.has(com.sc.conduit.ConduitKind.ME)
+                        && back.getMeColor() == 9,
+                "All 4 conduits (power cable + fluid pipe + item tube + ME smart cable) share one bundle and survive NBT");
+        ItemStack removed = back.removePart(com.sc.conduit.ConduitKind.ME);
+        check(removed != null && removed.getItem() == ModSAAE.meSmartCable && removed.getItemDamage() == 9
+                        && !back.has(com.sc.conduit.ConduitKind.ME) && back.has(com.sc.conduit.ConduitKind.CABLE),
+                "Removing ME conduit drops matching coloured cable and keeps power cable intact");
+        int baseRecipes = 0, dyeRecipes = 0, washRecipes = 0;
+        for (Object r : net.minecraft.item.crafting.CraftingManager.getInstance().getRecipeList()) {
+            if (r instanceof net.minecraft.item.crafting.IRecipe) {
+                ItemStack out = ((net.minecraft.item.crafting.IRecipe) r).getRecipeOutput();
+                if (out != null && out.getItem() == ModSAAE.meSmartCable) {
+                    if (out.getItemDamage() == com.sc.conduit.MeConduitBridgeSC.COLOR_FLUIX && out.stackSize == 8) {
+                        baseRecipes++;
+                    } else if (out.getItemDamage() == com.sc.conduit.MeConduitBridgeSC.COLOR_FLUIX && out.stackSize == 1) {
+                        washRecipes++;
+                    } else if (out.getItemDamage() >= 0 && out.getItemDamage() < 16) {
+                        dyeRecipes++;
+                    }
+                }
+            }
+        }
+        check(baseRecipes >= 1 && dyeRecipes == 32 && washRecipes >= 1,
+                "ME Smart Cable base recipe (x8), 32 dye recipes (16x1 + 16x8) and water wash recipe are registered");
     }
 
     private static void insertion() {
