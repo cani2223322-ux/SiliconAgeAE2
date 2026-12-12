@@ -11,6 +11,7 @@ import com.saae.part.PartInterfaceTerminalSA;
 import com.saae.tile.TilePatternInterfaceSA;
 import com.saae.util.LangSAAE;
 
+import appeng.api.AEApi;
 import net.minecraft.client.audio.PositionedSoundRecord;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiTextField;
@@ -19,6 +20,7 @@ import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.inventory.Slot;
+import net.minecraft.item.ItemStack;
 import net.minecraft.util.IIcon;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fluids.Fluid;
@@ -32,10 +34,8 @@ import org.lwjgl.opengl.GL12;
 
 /**
  * ME Improved Interface Terminal screen (Variant A):
- * - Top bar: title, search (machine name + pattern contents), online status & counter.
- * - Left column: All / Free / Issues filter + scrollable machine card list.
- * - Right column: 36 live pattern slots (9x4) + dark status/control bar with remote byproducts toggle.
- * - Bottom: player inventory on the left + dark summary & controls card on the right.
+ * Displays BOTH SiliconAge Improved ME Pattern Interfaces (36 slots, Fluid Patterns)
+ * AND standard AE2 ME Interfaces (9 slots, AE2 Encoded Patterns) in one unified screen.
  */
 public class GuiInterfaceTerminalSA extends GuiContainer {
 
@@ -62,6 +62,7 @@ public class GuiInterfaceTerminalSA extends GuiContainer {
     private GuiTextField searchField;
     private int filterMode = FILTER_ALL;
     private int scrollOffset = 0;
+    private IIcon ae2PatternIcon;
 
     public GuiInterfaceTerminalSA(InventoryPlayer inv, PartInterfaceTerminalSA part) {
         super(new ContainerInterfaceTerminalSA(inv, part));
@@ -80,6 +81,12 @@ public class GuiInterfaceTerminalSA extends GuiContainer {
         searchField.setEnableBackgroundDrawing(false);
         searchField.setTextColor(0xE6F4FA);
         searchField.setText(prev);
+        if (ae2PatternIcon == null) {
+            ItemStack aePat = AEApi.instance().definitions().materials().blankPattern().maybeStack(1).orNull();
+            if (aePat != null && aePat.getItem() != null) {
+                ae2PatternIcon = aePat.getIconIndex();
+            }
+        }
     }
 
     @Override
@@ -100,7 +107,7 @@ public class GuiInterfaceTerminalSA extends GuiContainer {
         List<IfaceRow> out = new ArrayList<IfaceRow>();
         String q = searchField == null ? "" : searchField.getText().trim().toLowerCase(Locale.ROOT);
         for (IfaceRow r : c.clientRows) {
-            if (filterMode == FILTER_FREE && r.usedSlots >= TilePatternInterfaceSA.PATTERN_SLOTS) {
+            if (filterMode == FILTER_FREE && r.usedSlots >= r.slotCap) {
                 continue;
             }
             if (filterMode == FILTER_ISSUE && r.statusKind != InterfaceTerminalNetSA.STATUS_WARNING
@@ -127,27 +134,22 @@ public class GuiInterfaceTerminalSA extends GuiContainer {
     }
 
     private IfaceRow selectedRow() {
-        if (c.clientSelectedKey == null || c.clientSelectedKey.isEmpty()) {
-            return null;
-        }
-        for (IfaceRow r : c.clientRows) {
-            if (r.key.equals(c.clientSelectedKey)) {
-                return r;
-            }
-        }
-        return null;
+        return c.clientSelectedRow();
     }
 
     private String machineTitle(IfaceRow r) {
         if (r == null) {
             return "";
         }
+        if (r.customName != null && !r.customName.isEmpty()) {
+            return r.customName;
+        }
         if (r.noMachine || r.icon == null) {
             return LangSAAE.tr("saae.iterm.nomachine");
         }
         String base = r.icon.getDisplayName();
         if (r.machineCount > 1) {
-            return base + " \u00d7" + r.machineCount;
+            return base + " x" + r.machineCount;
         }
         return base;
     }
@@ -185,12 +187,19 @@ public class GuiInterfaceTerminalSA extends GuiContainer {
         GuiStyleSA.field(x + ContainerInterfaceTerminalSA.LIST_X, y + ContainerInterfaceTerminalSA.LIST_Y,
                 ContainerInterfaceTerminalSA.LIST_W, ContainerInterfaceTerminalSA.LIST_H);
 
-        // 36 pattern slots (9x4)
+        // 36 pattern slots (9x4): active up to sel.slotCap, disabled dark blanks beyond slotCap (e.g. 9..35 for AE2)
+        IfaceRow sel = selectedRow();
+        int activeCap = (c.clientOnline && sel != null) ? sel.slotCap : 0;
         for (int i = 0; i < TilePatternInterfaceSA.PATTERN_SLOTS; i++) {
-            GuiStyleSA.slot(x + ContainerInterfaceTerminalSA.PAT_X + (i % 9) * 18,
-                    y + ContainerInterfaceTerminalSA.PAT_Y + (i / 9) * 18);
+            int sx = x + ContainerInterfaceTerminalSA.PAT_X + (i % 9) * 18;
+            int sy = y + ContainerInterfaceTerminalSA.PAT_Y + (i / 9) * 18;
+            if (i < activeCap || sel == null) {
+                GuiStyleSA.slot(sx, sy);
+            } else {
+                GuiStyleSA.inset(sx - 1, sy - 1, 18, 18, 0xFF4A4E54);
+            }
         }
-        drawPatternGhosts(x, y);
+        drawPatternGhosts(x, y, sel, activeCap);
 
         // Selected interface status dark field
         GuiStyleSA.field(x + ContainerInterfaceTerminalSA.STAT_X, y + ContainerInterfaceTerminalSA.STAT_Y,
@@ -227,16 +236,18 @@ public class GuiInterfaceTerminalSA extends GuiContainer {
         GL11.glColor4f(1F, 1F, 1F, 1F);
     }
 
-    private void drawPatternGhosts(int x, int y) {
-        IIcon icon = ModSAAE.fluidPattern.getIconFromDamage(0);
+    private void drawPatternGhosts(int x, int y, IfaceRow sel, int activeCap) {
+        IIcon icon = (sel != null && sel.ae2 && ae2PatternIcon != null)
+                ? ae2PatternIcon : ModSAAE.fluidPattern.getIconFromDamage(0);
         if (icon == null) {
             return;
         }
         mc.getTextureManager().bindTexture(TextureMap.locationItemsTexture);
         GL11.glEnable(GL11.GL_BLEND);
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-        GL11.glColor4f(1F, 1F, 1F, c.clientOnline && !c.clientSelectedKey.isEmpty() ? 0.25F : 0.10F);
-        for (int i = 0; i < TilePatternInterfaceSA.PATTERN_SLOTS; i++) {
+        GL11.glColor4f(1F, 1F, 1F, activeCap > 0 ? 0.25F : 0.10F);
+        int limit = sel == null ? TilePatternInterfaceSA.PATTERN_SLOTS : activeCap;
+        for (int i = 0; i < limit; i++) {
             Slot s = (Slot) inventorySlots.inventorySlots.get(i);
             if (!s.getHasStack()) {
                 drawTexturedModelRectFromIcon(x + s.xDisplayPosition, y + s.yDisplayPosition, icon, 16, 16);
@@ -292,10 +303,10 @@ public class GuiInterfaceTerminalSA extends GuiContainer {
             boolean hover = inRect(ax, ay, ContainerInterfaceTerminalSA.LIST_X,
                     ContainerInterfaceTerminalSA.LIST_Y + i * ROW_H, cardW, ROW_H - 1);
 
-            int bg = selected ? 0xFF1A3A4A : (hover ? 0xFF182632 : 0xFF121C25);
+            int bg = selected ? (r.ae2 ? 0xFF282040 : 0xFF1A3A4A) : (hover ? 0xFF182632 : 0xFF121C25);
             Gui.drawRect(lx + 1, ry + 1, lx + cardW, ry + ROW_H - 1, bg);
             if (selected) {
-                drawBorder(lx + 1, ry + 1, cardW - 1, ROW_H - 2, GuiStyleSA.CORNER);
+                drawBorder(lx + 1, ry + 1, cardW - 1, ROW_H - 2, r.ae2 ? 0xFFB888F0 : GuiStyleSA.CORNER);
             } else {
                 Gui.drawRect(lx + 1, ry + ROW_H - 1, lx + cardW, ry + ROW_H, 0xFF1F2D3A);
             }
@@ -322,17 +333,24 @@ public class GuiInterfaceTerminalSA extends GuiContainer {
             String title = trimScaled(machineTitle(r), maxTitleW, 0.80F);
             drawScaledText(title, tx, ry + 4, 0.80F, selected ? 0xFFFFFF : 0xDCEAF4);
 
-            // Line 2: slot count + [Блок]/[Панель] tag
-            String slotsStr = r.usedSlots + "/" + TilePatternInterfaceSA.PATTERN_SLOTS;
-            int slotCol = r.usedSlots >= TilePatternInterfaceSA.PATTERN_SLOTS ? 0xF0A840 : 0x62D4E8;
+            // Line 2: slot count + type tag
+            String slotsStr = r.usedSlots + "/" + r.slotCap;
+            int slotCol = r.usedSlots >= r.slotCap ? 0xF0A840 : (r.ae2 ? 0xC49AF0 : 0x62D4E8);
             drawScaledText(slotsStr, tx, ry + 14, 0.75F, slotCol);
 
-            String tag = LangSAAE.tr(r.flat ? "saae.iterm.tag.panel" : "saae.iterm.tag.block");
+            String tag = tagFor(r);
             int tagW = (int) (fontRendererObj.getStringWidth(tag) * 0.70F);
-            drawScaledText(tag, lx + cardW - tagW - 4, ry + 14, 0.70F, 0x8AA0B0);
+            drawScaledText(tag, lx + cardW - tagW - 4, ry + 14, 0.70F, r.ae2 ? 0xC49AF0 : 0x8AA0B0);
         }
 
         GuiStyleSA.scrollbar(lx + lw - 4, ly, lh, VISIBLE_ROWS, rows.size(), scrollOffset);
+    }
+
+    private static String tagFor(IfaceRow r) {
+        if (r.ae2) {
+            return LangSAAE.tr(r.flat ? "saae.iterm.tag.ae2.panel" : "saae.iterm.tag.ae2.block");
+        }
+        return LangSAAE.tr(r.flat ? "saae.iterm.tag.panel" : "saae.iterm.tag.block");
     }
 
     @Override
@@ -385,20 +403,22 @@ public class GuiInterfaceTerminalSA extends GuiContainer {
 
         // Line 2: live status text
         String stText = statusLine(sel);
-        int stCol = statusTextColor(sel.statusKind);
+        int stCol = sel.ae2 ? (sel.noMachine ? 0xFF6B6B : 0xC49AF0) : statusTextColor(sel.statusKind);
         drawScaledText(trimScaled(stText, sw, 0.78F), sx, sy + 11, 0.78F, stCol);
 
-        // Line 3: slots & type on left, remote Byproducts toggle button on right
-        String meta = LangSAAE.tr("saae.iterm.slots", sel.usedSlots, TilePatternInterfaceSA.PATTERN_SLOTS)
-                + " \u2022 " + LangSAAE.tr(sel.flat ? "saae.iterm.tag.panel" : "saae.iterm.tag.block");
-        drawScaledText(trimScaled(meta, BP_X - sx - 4, 0.72F), sx, sy + 24, 0.72F, 0x9BB5C6);
+        // Line 3: slots & type on left, remote Byproducts toggle button on right (SA Improved only)
+        String meta = LangSAAE.tr("saae.iterm.slots", sel.usedSlots, sel.slotCap) + " - " + tagFor(sel);
+        int metaMaxW = sel.ae2 ? sw : (BP_X - sx - 4);
+        drawScaledText(trimScaled(meta, metaMaxW, 0.72F), sx, sy + 24, 0.72F, 0x9BB5C6);
 
-        boolean overBp = inRect(ax, ay, BP_X, BP_Y, BP_W, BP_H);
-        int bpBg = sel.byproducts ? (overBp ? 0xFF349456 : 0xFF287844) : (overBp ? 0xFF344452 : 0xFF22303C);
-        GuiStyleSA.inset(BP_X, BP_Y, BP_W, BP_H, bpBg);
-        String bpLbl = LangSAAE.tr(sel.byproducts ? "saae.iterm.bp.on" : "saae.iterm.bp.off");
-        int bpw = (int) (fontRendererObj.getStringWidth(bpLbl) * 0.72F);
-        drawScaledText(bpLbl, BP_X + (BP_W - bpw) / 2, BP_Y + 3, 0.72F, sel.byproducts ? 0xFFFFFF : 0xC0D0DC);
+        if (!sel.ae2) {
+            boolean overBp = inRect(ax, ay, BP_X, BP_Y, BP_W, BP_H);
+            int bpBg = sel.byproducts ? (overBp ? 0xFF349456 : 0xFF287844) : (overBp ? 0xFF344452 : 0xFF22303C);
+            GuiStyleSA.inset(BP_X, BP_Y, BP_W, BP_H, bpBg);
+            String bpLbl = LangSAAE.tr(sel.byproducts ? "saae.iterm.bp.on" : "saae.iterm.bp.off");
+            int bpw = (int) (fontRendererObj.getStringWidth(bpLbl) * 0.72F);
+            drawScaledText(bpLbl, BP_X + (BP_W - bpw) / 2, BP_Y + 3, 0.72F, sel.byproducts ? 0xFFFFFF : 0xC0D0DC);
+        }
     }
 
     private void drawInfoCard() {
@@ -406,13 +426,13 @@ public class GuiInterfaceTerminalSA extends GuiContainer {
         int iy = ContainerInterfaceTerminalSA.INFO_Y + 4;
         int iw = ContainerInterfaceTerminalSA.INFO_W - 10;
 
-        int blocks = 0, panels = 0, freeSlots = 0;
+        int saCnt = 0, aeCnt = 0, freeSlots = 0;
         for (IfaceRow r : c.clientRows) {
-            if (r.flat) panels++; else blocks++;
-            freeSlots += Math.max(0, TilePatternInterfaceSA.PATTERN_SLOTS - r.usedSlots);
+            if (r.ae2) aeCnt++; else saCnt++;
+            freeSlots += Math.max(0, r.slotCap - r.usedSlots);
         }
 
-        drawScaledText(LangSAAE.tr("saae.iterm.summary.counts", c.clientRows.size(), blocks, panels),
+        drawScaledText(LangSAAE.tr("saae.iterm.summary.both", c.clientRows.size(), saCnt, aeCnt),
                 ix, iy, 0.75F, 0x5AD0E8);
         drawScaledText(LangSAAE.tr("saae.iterm.summary.free", freeSlots),
                 ix, iy + 10, 0.75F, 0x8CE0A0);
@@ -431,7 +451,7 @@ public class GuiInterfaceTerminalSA extends GuiContainer {
         int ax = mx - guiLeft, ay = my - guiTop;
 
         IfaceRow sel = selectedRow();
-        if (sel != null && inRect(ax, ay, BP_X, BP_Y, BP_W, BP_H)) {
+        if (sel != null && !sel.ae2 && inRect(ax, ay, BP_X, BP_Y, BP_W, BP_H)) {
             List<String> tip = new ArrayList<String>();
             tip.add(LangSAAE.tr(sel.byproducts ? "saae.gui.byproducts.on" : "saae.gui.byproducts.off"));
             int w = Math.max(120, Math.min(220, width - mx - 24));
@@ -489,7 +509,6 @@ public class GuiInterfaceTerminalSA extends GuiContainer {
                 clickSound();
                 return;
             }
-            // Click on machine list card
             int cardW = ContainerInterfaceTerminalSA.LIST_W - 6;
             if (inRect(ax, ay, ContainerInterfaceTerminalSA.LIST_X, ContainerInterfaceTerminalSA.LIST_Y,
                     cardW, ContainerInterfaceTerminalSA.LIST_H)) {
@@ -506,9 +525,8 @@ public class GuiInterfaceTerminalSA extends GuiContainer {
                     return;
                 }
             }
-            // Click on remote byproducts toggle
             IfaceRow sel = selectedRow();
-            if (sel != null && inRect(ax, ay, BP_X, BP_Y, BP_W, BP_H)) {
+            if (sel != null && !sel.ae2 && inRect(ax, ay, BP_X, BP_Y, BP_W, BP_H)) {
                 InterfaceTerminalNetSA.sendToServer(new MsgAction(c.windowId, InterfaceTerminalNetSA.ACT_TOGGLE_BYPRODUCTS, sel.key));
                 clickSound();
                 return;
@@ -552,6 +570,9 @@ public class GuiInterfaceTerminalSA extends GuiContainer {
     }
 
     private String statusLine(IfaceRow r) {
+        if (r.ae2) {
+            return r.noMachine ? LangSAAE.tr("saae.gui.nomachine") : LangSAAE.tr("saae.iterm.ae2.status");
+        }
         if (r.noMachine) {
             return LangSAAE.tr("saae.gui.nomachine");
         }

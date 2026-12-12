@@ -16,24 +16,42 @@ import com.saae.part.PartPatternInterfaceSA;
 import com.saae.pattern.ItemFluidPatternSA;
 import com.saae.tile.TilePatternInterfaceSA;
 
+import appeng.api.AEApi;
+import appeng.api.config.Settings;
+import appeng.api.config.YesNo;
+import appeng.api.implementations.ICraftingPatternItem;
+import appeng.api.implementations.tiles.ICraftingMachine;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridHost;
 import appeng.api.networking.IGridNode;
+import appeng.api.networking.crafting.ICraftingPatternDetails;
+import appeng.api.storage.data.IAEItemStack;
+import appeng.helpers.DualityInterface;
+import appeng.helpers.ICustomNameObject;
+import appeng.helpers.IInterfaceHost;
+import appeng.parts.misc.PartInterface;
+import appeng.tile.misc.TileInterface;
+import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.inventory.Container;
+import net.minecraft.inventory.ICrafting;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.inventory.Slot;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fluids.IFluidHandler;
 
 /**
  * Container for the ME Improved Interface Terminal.
- * Hosts 36 live pattern slots proxied directly to whichever Improved ME Pattern Interface (block or
- * cable panel) the player selects in the left-hand machine list.
+ * Hosts up to 36 live pattern slots proxied directly to whichever interface the player selects:
+ * - SiliconAge Improved ME Pattern Interfaces (blocks & flat panels): all 36 slots, Fluid Patterns.
+ * - Vanilla AE2 ME Interfaces (blocks & flat panels): first 9 slots, standard AE2 Encoded Patterns.
  */
 public class ContainerInterfaceTerminalSA extends Container {
 
@@ -50,7 +68,7 @@ public class ContainerInterfaceTerminalSA extends Container {
     private final ProxyIfaceInv proxy;
 
     // Server-side live map of interfaces on the grid
-    private final Map<String, TilePatternInterfaceSA> liveMap = new LinkedHashMap<String, TilePatternInterfaceSA>();
+    private final Map<String, LiveTarget> liveMap = new LinkedHashMap<String, LiveTarget>();
     private String selectedKey = "";
     private int syncTicks;
     private int lastDigest = -1;
@@ -65,13 +83,32 @@ public class ContainerInterfaceTerminalSA extends Container {
         this.player = inv.player;
         this.proxy = new ProxyIfaceInv(isRemote());
 
-        // 36 live pattern slots (9x4) for the selected interface
+        // 36 live pattern slots (9x4): all 36 active for SA Improved interfaces, first 9 active for AE2 interfaces
         for (int i = 0; i < TilePatternInterfaceSA.PATTERN_SLOTS; i++) {
+            final int slotIdx = i;
             addSlotToContainer(new Slot(proxy, i, PAT_X + (i % 9) * 18, PAT_Y + (i / 9) * 18) {
                 @Override
                 public boolean isItemValid(ItemStack s) {
-                    boolean hasSel = isRemote() ? (clientOnline && !clientSelectedKey.isEmpty()) : proxy.hasTarget();
-                    return hasSel && s != null && s.getItem() instanceof ItemFluidPatternSA;
+                    if (s == null) {
+                        return false;
+                    }
+                    if (isRemote()) {
+                        IfaceRow sel = clientSelectedRow();
+                        if (!clientOnline || sel == null || slotIdx >= sel.slotCap) {
+                            return false;
+                        }
+                        return sel.ae2 ? isAe2Pattern(s) : (s.getItem() instanceof ItemFluidPatternSA);
+                    }
+                    return proxy.hasTarget() && slotIdx < proxy.slotCap() && proxy.isItemValidForSlot(slotIdx, s);
+                }
+
+                @Override
+                public boolean canTakeStack(EntityPlayer p) {
+                    if (isRemote()) {
+                        IfaceRow sel = clientSelectedRow();
+                        return clientOnline && sel != null && slotIdx < sel.slotCap;
+                    }
+                    return proxy.hasTarget() && slotIdx < proxy.slotCap();
                 }
 
                 @Override
@@ -96,8 +133,24 @@ public class ContainerInterfaceTerminalSA extends Container {
         }
     }
 
+    public static boolean isAe2Pattern(ItemStack s) {
+        return s != null && s.getItem() instanceof ICraftingPatternItem && !(s.getItem() instanceof ItemFluidPatternSA);
+    }
+
+    public IfaceRow clientSelectedRow() {
+        if (clientSelectedKey == null || clientSelectedKey.isEmpty()) {
+            return null;
+        }
+        for (IfaceRow r : clientRows) {
+            if (r.key.equals(clientSelectedKey)) {
+                return r;
+            }
+        }
+        return null;
+    }
+
     @Override
-    public void addCraftingToCrafters(net.minecraft.inventory.ICrafting crafter) {
+    public void addCraftingToCrafters(ICrafting crafter) {
         super.addCraftingToCrafters(crafter);
         if (!isRemote()) {
             lastDigest = -1;
@@ -150,9 +203,9 @@ public class ContainerInterfaceTerminalSA extends Container {
                 super.detectAndSendChanges();
             }
         } else if (msg.action == InterfaceTerminalNetSA.ACT_TOGGLE_BYPRODUCTS) {
-            TilePatternInterfaceSA t = proxy.getTarget();
-            if (t != null) {
-                t.toggleByproducts();
+            LiveTarget t = proxy.getTarget();
+            if (t != null && t.sa != null) {
+                t.sa.toggleByproducts();
                 refreshAndSync(true);
             }
         }
@@ -171,16 +224,18 @@ public class ContainerInterfaceTerminalSA extends Container {
         List<IfaceRow> rows = new ArrayList<IfaceRow>();
 
         if (grid != null) {
+            // 1. SiliconAge Improved ME Pattern Interfaces (blocks)
             for (IGridNode n : grid.getMachines(TilePatternInterfaceSA.class)) {
                 if (n == null || !n.isActive()) continue;
                 IGridHost m = n.getMachine();
                 if (m instanceof TilePatternInterfaceSA) {
                     TilePatternInterfaceSA t = (TilePatternInterfaceSA) m;
                     if (!t.isInvalid() && t.getWorldObj() != null) {
-                        addRow(rows, t, false);
+                        addSaRow(rows, t, false);
                     }
                 }
             }
+            // 2. SiliconAge Improved ME Pattern Interfaces (flat cable panels)
             for (IGridNode n : grid.getMachines(PartPatternInterfaceSA.class)) {
                 if (n == null || !n.isActive()) continue;
                 IGridHost m = n.getMachine();
@@ -188,7 +243,30 @@ public class ContainerInterfaceTerminalSA extends Container {
                     PartPatternInterfaceSA p = (PartPatternInterfaceSA) m;
                     TilePatternInterfaceSA logic = p.logic();
                     if (logic != null && logic.getWorldObj() != null) {
-                        addRow(rows, logic, true);
+                        addSaRow(rows, logic, true);
+                    }
+                }
+            }
+            // 3. Vanilla AE2 ME Interfaces (blocks)
+            for (IGridNode n : grid.getMachines(TileInterface.class)) {
+                if (n == null || !n.isActive()) continue;
+                IGridHost m = n.getMachine();
+                if (m instanceof TileInterface) {
+                    TileInterface ti = (TileInterface) m;
+                    if (!ti.isInvalid() && ti.getWorldObj() != null) {
+                        addAe2Row(rows, ti, ti, null, false);
+                    }
+                }
+            }
+            // 4. Vanilla AE2 ME Interfaces (flat cable panels)
+            for (IGridNode n : grid.getMachines(PartInterface.class)) {
+                if (n == null || !n.isActive()) continue;
+                IGridHost m = n.getMachine();
+                if (m instanceof PartInterface) {
+                    PartInterface pi = (PartInterface) m;
+                    TileEntity te = pi.getTile();
+                    if (te != null && !te.isInvalid() && te.getWorldObj() != null) {
+                        addAe2Row(rows, pi, te, pi.getSide(), true);
                     }
                 }
             }
@@ -197,10 +275,14 @@ public class ContainerInterfaceTerminalSA extends Container {
         Collections.sort(rows, new Comparator<IfaceRow>() {
             @Override
             public int compare(IfaceRow a, IfaceRow b) {
-                String na = a.icon != null ? a.icon.getDisplayName() : "";
-                String nb = b.icon != null ? b.icon.getDisplayName() : "";
+                // Group Improved SA interfaces before AE2 or strictly alphabetical by name?
+                // Alphabetical by display name keeps related machines together; tie-break by SA first then key.
+                String na = !a.customName.isEmpty() ? a.customName : (a.icon != null ? a.icon.getDisplayName() : "");
+                String nb = !b.customName.isEmpty() ? b.customName : (b.icon != null ? b.icon.getDisplayName() : "");
                 int c = na.compareToIgnoreCase(nb);
-                return c != 0 ? c : a.key.compareTo(b.key);
+                if (c != 0) return c;
+                if (a.ae2 != b.ae2) return a.ae2 ? 1 : -1;
+                return a.key.compareTo(b.key);
             }
         });
 
@@ -234,15 +316,15 @@ public class ContainerInterfaceTerminalSA extends Container {
         }
     }
 
-    private void addRow(List<IfaceRow> rows, TilePatternInterfaceSA t, boolean flat) {
+    private void addSaRow(List<IfaceRow> rows, TilePatternInterfaceSA t, boolean flat) {
         int dim = t.getWorldObj().provider.dimensionId;
         ForgeDirection ls = t.lockedSide();
         int sideOrd = ls == null ? -1 : ls.ordinal();
-        String key = dim + ":" + t.xCoord + ":" + t.yCoord + ":" + t.zCoord + ":" + sideOrd;
+        String key = "sa:" + dim + ":" + t.xCoord + ":" + t.yCoord + ":" + t.zCoord + ":" + sideOrd;
         if (liveMap.containsKey(key)) {
             return;
         }
-        liveMap.put(key, t);
+        liveMap.put(key, new LiveTarget(t, t, t, false, TilePatternInterfaceSA.PATTERN_SLOTS));
 
         ItemStack icon = t.connectedMachineIcon();
         int mc = t.connectedMachineCount();
@@ -268,11 +350,126 @@ public class ContainerInterfaceTerminalSA extends Container {
         }
 
         if (icon == null) {
-            icon = new ItemStack(flat ? ModSAAE.patternInterfacePart : net.minecraft.item.Item.getItemFromBlock(ModSAAE.patternInterface));
+            icon = new ItemStack(flat ? ModSAAE.patternInterfacePart : Item.getItemFromBlock(ModSAAE.patternInterface));
         }
 
-        rows.add(new IfaceRow(key, icon, flat, mc, dim, t.xCoord, t.yCoord, t.zCoord, used, stKind,
+        rows.add(new IfaceRow(key, icon, false, flat, TilePatternInterfaceSA.PATTERN_SLOTS, "",
+                mc, dim, t.xCoord, t.yCoord, t.zCoord, used, stKind,
                 pItems, pMb, sFl, sAmt, noM, t.byproducts, t.patternSearchBlob()));
+    }
+
+    private void addAe2Row(List<IfaceRow> rows, IInterfaceHost host, TileEntity te, ForgeDirection lockedSide, boolean flat) {
+        DualityInterface duality = host.getInterfaceDuality();
+        if (duality == null) {
+            return;
+        }
+        try {
+            if (duality.getConfigManager().getSetting(Settings.INTERFACE_TERMINAL) == YesNo.NO) {
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+        IInventory patInv = duality.getPatterns();
+        if (patInv == null) {
+            return;
+        }
+        int cap = Math.min(TilePatternInterfaceSA.PATTERN_SLOTS, Math.max(1, patInv.getSizeInventory()));
+        World w = te.getWorldObj();
+        int dim = w.provider.dimensionId;
+        int sideOrd = lockedSide == null ? -1 : lockedSide.ordinal();
+        String key = "ae2:" + dim + ":" + te.xCoord + ":" + te.yCoord + ":" + te.zCoord + ":" + sideOrd;
+        if (liveMap.containsKey(key)) {
+            return;
+        }
+        liveMap.put(key, new LiveTarget(null, patInv, te, true, cap));
+
+        // Find connected machine / Molecular Assembler icon & count
+        ItemStack icon = null;
+        int mc = 0;
+        ForgeDirection[] dirs = lockedSide != null ? new ForgeDirection[]{lockedSide} : ForgeDirection.VALID_DIRECTIONS;
+        for (ForgeDirection d : dirs) {
+            int nx = te.xCoord + d.offsetX, ny = te.yCoord + d.offsetY, nz = te.zCoord + d.offsetZ;
+            TileEntity nte = w.getTileEntity(nx, ny, nz);
+            if (nte == null) {
+                continue;
+            }
+            boolean isAssembler = nte instanceof ICraftingMachine;
+            boolean isForeignMachine = !(nte instanceof IGridHost) && (nte instanceof IInventory || nte instanceof IFluidHandler);
+            if (!isAssembler && !isForeignMachine) {
+                continue;
+            }
+            mc++;
+            if (icon == null) {
+                icon = iconOfTile(w, nx, ny, nz, nte);
+            }
+        }
+
+        String customName = "";
+        if (host instanceof ICustomNameObject && ((ICustomNameObject) host).hasCustomName()) {
+            customName = ((ICustomNameObject) host).getCustomName();
+        }
+
+        boolean noM = mc == 0 && customName.isEmpty();
+        if (icon == null) {
+            icon = flat
+                    ? AEApi.instance().definitions().parts().iface().maybeStack(1).orNull()
+                    : AEApi.instance().definitions().blocks().iface().maybeStack(1).orNull();
+        }
+
+        int used = 0;
+        StringBuilder blob = new StringBuilder();
+        for (int i = 0; i < cap; i++) {
+            ItemStack st = patInv.getStackInSlot(i);
+            if (st == null) {
+                continue;
+            }
+            used++;
+            appendAe2PatternSearch(blob, st, w);
+        }
+
+        int stKind = noM ? InterfaceTerminalNetSA.STATUS_ERROR : InterfaceTerminalNetSA.STATUS_IDLE;
+        rows.add(new IfaceRow(key, icon, true, flat, cap, customName, mc, dim, te.xCoord, te.yCoord, te.zCoord,
+                used, stKind, 0, 0, "", 0, noM, false, blob.toString()));
+    }
+
+    private static ItemStack iconOfTile(World w, int x, int y, int z, TileEntity te) {
+        if (te instanceof com.sc.tileentity.TileEntityMachineSC) {
+            com.sc.machine.MachineType mt = ((com.sc.tileentity.TileEntityMachineSC) te).getMachineType();
+            if (mt != null) {
+                Block mb = com.sc.block.BlockMachineSC.blockFor(mt);
+                if (mb != null) {
+                    return new ItemStack(mb, 1, com.sc.block.BlockMachineSC.metaFor(mt));
+                }
+            }
+        }
+        Block b = w.getBlock(x, y, z);
+        if (b != null && Item.getItemFromBlock(b) != null) {
+            return new ItemStack(b, 1, b.damageDropped(w.getBlockMetadata(x, y, z)));
+        }
+        return null;
+    }
+
+    private static void appendAe2PatternSearch(StringBuilder sb, ItemStack pat, World w) {
+        if (pat == null || !(pat.getItem() instanceof ICraftingPatternItem)) {
+            return;
+        }
+        try {
+            ICraftingPatternDetails det = ((ICraftingPatternItem) pat.getItem()).getPatternForItem(pat, w);
+            if (det == null) {
+                return;
+            }
+            for (IAEItemStack s : det.getCondensedOutputs()) {
+                if (s != null && s.getItemStack() != null) {
+                    sb.append(s.getItemStack().getDisplayName()).append(' ');
+                }
+            }
+            for (IAEItemStack s : det.getCondensedInputs()) {
+                if (s != null && s.getItemStack() != null) {
+                    sb.append(s.getItemStack().getDisplayName()).append(' ');
+                }
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     private static int computeDigest(boolean online, String sel, List<IfaceRow> rows) {
@@ -280,12 +477,14 @@ public class ContainerInterfaceTerminalSA extends Container {
         h = h * 31 + (sel == null ? 0 : sel.hashCode());
         for (IfaceRow r : rows) {
             h = h * 31 + r.key.hashCode();
+            h = h * 31 + (r.ae2 ? 1 : 0);
             h = h * 31 + r.usedSlots;
             h = h * 31 + r.statusKind;
             h = h * 31 + r.pendingItems;
             h = h * 31 + r.pendingMb;
             h = h * 31 + r.shortAmount;
             h = h * 31 + (r.byproducts ? 1 : 0);
+            h = h * 31 + r.customName.hashCode();
             h = h * 31 + r.searchBlob.hashCode();
         }
         return h;
@@ -305,14 +504,29 @@ public class ContainerInterfaceTerminalSA extends Container {
                 return null;
             }
         } else {
-            boolean hasSel = isRemote() ? (clientOnline && !clientSelectedKey.isEmpty()) : proxy.hasTarget();
-            if (!hasSel || !(s.getItem() instanceof ItemFluidPatternSA)) {
+            int cap;
+            boolean allowed;
+            if (isRemote()) {
+                IfaceRow sel = clientSelectedRow();
+                if (!clientOnline || sel == null) {
+                    return null;
+                }
+                cap = sel.slotCap;
+                allowed = sel.ae2 ? isAe2Pattern(s) : (s.getItem() instanceof ItemFluidPatternSA);
+            } else {
+                if (!proxy.hasTarget()) {
+                    return null;
+                }
+                cap = proxy.slotCap();
+                allowed = proxy.isItemValidForSlot(0, s);
+            }
+            if (!allowed) {
                 return null;
             }
             boolean put = false;
-            for (int i = 0; i < n && !put; i++) {
+            for (int i = 0; i < cap && !put; i++) {
                 Slot ps = (Slot) inventorySlots.get(i);
-                if (!ps.getHasStack()) {
+                if (!ps.getHasStack() && ps.isItemValid(s)) {
                     ps.putStack(s.splitStack(1));
                     put = true;
                 }
@@ -329,27 +543,51 @@ public class ContainerInterfaceTerminalSA extends Container {
         return copy;
     }
 
-    /** 36-slot proxy inventory forwarding live slot operations to the selected interface (and caching on client). */
+    private static final class LiveTarget {
+        final TilePatternInterfaceSA sa;
+        final IInventory inv;
+        final TileEntity hostTile;
+        final boolean ae2;
+        final int slotCap;
+
+        LiveTarget(TilePatternInterfaceSA sa, IInventory inv, TileEntity hostTile, boolean ae2, int slotCap) {
+            this.sa = sa;
+            this.inv = inv;
+            this.hostTile = hostTile;
+            this.ae2 = ae2;
+            this.slotCap = slotCap;
+        }
+
+        boolean valid() {
+            return inv != null && hostTile != null && !hostTile.isInvalid();
+        }
+    }
+
+    /** 36-slot proxy inventory forwarding live slot operations to the selected SA or AE2 interface (and caching on client). */
     private static final class ProxyIfaceInv implements IInventory {
         private final boolean remote;
         private final ItemStack[] clientSlots;
-        private TilePatternInterfaceSA target;
+        private LiveTarget target;
 
         ProxyIfaceInv(boolean remote) {
             this.remote = remote;
             this.clientSlots = remote ? new ItemStack[TilePatternInterfaceSA.PATTERN_SLOTS] : null;
         }
 
-        void setTarget(TilePatternInterfaceSA t) {
+        void setTarget(LiveTarget t) {
             this.target = t;
         }
 
-        TilePatternInterfaceSA getTarget() {
+        LiveTarget getTarget() {
             return target;
         }
 
         boolean hasTarget() {
-            return !remote && target != null && !target.isInvalid();
+            return !remote && target != null && target.valid();
+        }
+
+        int slotCap() {
+            return hasTarget() ? target.slotCap : 0;
         }
 
         @Override
@@ -365,7 +603,7 @@ public class ContainerInterfaceTerminalSA extends Container {
             if (remote) {
                 return clientSlots[i];
             }
-            return hasTarget() ? target.getStackInSlot(i) : null;
+            return (hasTarget() && i < target.slotCap) ? target.inv.getStackInSlot(i) : null;
         }
 
         @Override
@@ -388,7 +626,7 @@ public class ContainerInterfaceTerminalSA extends Container {
                 }
                 return split;
             }
-            return hasTarget() ? target.decrStackSize(i, amt) : null;
+            return (hasTarget() && i < target.slotCap) ? target.inv.decrStackSize(i, amt) : null;
         }
 
         @Override
@@ -405,8 +643,8 @@ public class ContainerInterfaceTerminalSA extends Container {
                 clientSlots[i] = s;
                 return;
             }
-            if (hasTarget()) {
-                target.setInventorySlotContents(i, s);
+            if (hasTarget() && i < target.slotCap) {
+                target.inv.setInventorySlotContents(i, s);
             }
         }
 
@@ -428,7 +666,7 @@ public class ContainerInterfaceTerminalSA extends Container {
         @Override
         public void markDirty() {
             if (hasTarget()) {
-                target.markDirty();
+                target.inv.markDirty();
             }
         }
 
@@ -447,10 +685,19 @@ public class ContainerInterfaceTerminalSA extends Container {
 
         @Override
         public boolean isItemValidForSlot(int i, ItemStack s) {
-            if (remote) {
-                return s != null && s.getItem() instanceof ItemFluidPatternSA;
+            if (s == null || i < 0 || i >= TilePatternInterfaceSA.PATTERN_SLOTS) {
+                return false;
             }
-            return hasTarget() && target.isItemValidForSlot(i, s);
+            if (remote) {
+                return s.getItem() instanceof ICraftingPatternItem;
+            }
+            if (!hasTarget() || i >= target.slotCap) {
+                return false;
+            }
+            if (target.ae2) {
+                return isAe2Pattern(s) && target.inv.isItemValidForSlot(i, s);
+            }
+            return s.getItem() instanceof ItemFluidPatternSA && target.inv.isItemValidForSlot(i, s);
         }
     }
 }

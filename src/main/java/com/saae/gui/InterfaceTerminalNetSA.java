@@ -16,7 +16,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 
-/** Network channel for the ME Improved Interface Terminal. */
+/** Network channel for the ME Improved Interface Terminal (shows both SiliconAge Improved and vanilla AE2 Interfaces). */
 public final class InterfaceTerminalNetSA {
 
     private static final SimpleNetworkWrapper CHANNEL = NetworkRegistry.INSTANCE.newSimpleChannel("saae.iterm");
@@ -53,7 +53,10 @@ public final class InterfaceTerminalNetSA {
     public static final class IfaceRow {
         public final String key;
         public final ItemStack icon;
+        public final boolean ae2;
         public final boolean flat;
+        public final int slotCap;
+        public final String customName;
         public final int machineCount;
         public final int dim, x, y, z;
         public final int usedSlots;
@@ -65,13 +68,16 @@ public final class InterfaceTerminalNetSA {
         public final boolean byproducts;
         public final String searchBlob;
 
-        public IfaceRow(String key, ItemStack icon, boolean flat, int machineCount,
-                int dim, int x, int y, int z, int usedSlots, int statusKind,
+        public IfaceRow(String key, ItemStack icon, boolean ae2, boolean flat, int slotCap, String customName,
+                int machineCount, int dim, int x, int y, int z, int usedSlots, int statusKind,
                 int pendingItems, int pendingMb, String shortFluid, int shortAmount,
                 boolean noMachine, boolean byproducts, String searchBlob) {
             this.key = key == null ? "" : key;
             this.icon = icon;
+            this.ae2 = ae2;
             this.flat = flat;
+            this.slotCap = Math.max(1, slotCap);
+            this.customName = customName == null ? "" : customName;
             this.machineCount = machineCount;
             this.dim = dim;
             this.x = x;
@@ -155,7 +161,10 @@ public final class InterfaceTerminalNetSA {
             for (IfaceRow r : rows) {
                 ByteBufUtils.writeUTF8String(buf, r.key);
                 ByteBufUtils.writeItemStack(buf, r.icon);
+                buf.writeBoolean(r.ae2);
                 buf.writeBoolean(r.flat);
+                buf.writeByte(Math.min(127, r.slotCap));
+                ByteBufUtils.writeUTF8String(buf, r.customName);
                 buf.writeByte(Math.min(127, r.machineCount));
                 buf.writeInt(r.dim);
                 buf.writeInt(r.x);
@@ -182,11 +191,14 @@ public final class InterfaceTerminalNetSA {
             online = buf.readBoolean();
             selectedKey = ByteBufUtils.readUTF8String(buf);
             int count = buf.readUnsignedShort();
-            rows = new ArrayList<IfaceRow>(Math.min(count, 256));
+            rows = new ArrayList<IfaceRow>(Math.min(count, 512));
             for (int i = 0; i < count; i++) {
                 String key = ByteBufUtils.readUTF8String(buf);
                 ItemStack icon = ByteBufUtils.readItemStack(buf);
+                boolean ae2 = buf.readBoolean();
                 boolean flat = buf.readBoolean();
+                int cap = buf.readByte() & 0xFF;
+                String cname = ByteBufUtils.readUTF8String(buf);
                 int mc = buf.readByte() & 0xFF;
                 int dim = buf.readInt();
                 int x = buf.readInt();
@@ -201,7 +213,7 @@ public final class InterfaceTerminalNetSA {
                 boolean noM = buf.readBoolean();
                 boolean byp = buf.readBoolean();
                 String blob = ByteBufUtils.readUTF8String(buf);
-                rows.add(new IfaceRow(key, icon, flat, mc, dim, x, y, z, used, stKind,
+                rows.add(new IfaceRow(key, icon, ae2, flat, cap, cname, mc, dim, x, y, z, used, stKind,
                         pItems, pMb, sFl, sAmt, noM, byp, blob));
             }
         }

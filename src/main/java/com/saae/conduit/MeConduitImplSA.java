@@ -1,5 +1,6 @@
 package com.saae.conduit;
 
+import java.lang.ref.WeakReference;
 import java.util.EnumSet;
 
 import com.saae.ReferenceSAAE;
@@ -18,6 +19,8 @@ import appeng.api.networking.IGridConnection;
 import appeng.api.networking.IGridHost;
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.energy.IEnergyGrid;
+import appeng.api.networking.events.MENetworkSecurityChange;
+import appeng.api.networking.security.ISecurityGrid;
 import appeng.api.parts.IPartHost;
 import appeng.api.util.AECableType;
 import appeng.api.util.AEColor;
@@ -59,6 +62,9 @@ public final class MeConduitImplSA extends MeConduitBridgeSC {
         }
     }
 
+    private static WeakReference<IGrid> lastSecGrid = new WeakReference<IGrid>(null);
+    private static long lastSecTick = Long.MIN_VALUE;
+
     private static final class NodeHandle implements IGridBlock {
         final TileEntityConduitBundleSC bundle;
         int color;
@@ -66,6 +72,7 @@ public final class MeConduitImplSA extends MeConduitBridgeSC {
         int tickDiv;
         boolean needsUpdate;
         boolean updating;
+        boolean securityRefreshed;
 
         NodeHandle(TileEntityConduitBundleSC bundle, int color) {
             this.bundle = bundle;
@@ -81,6 +88,19 @@ public final class MeConduitImplSA extends MeConduitBridgeSC {
             try {
                 node.updateState();
                 refreshStatus();
+                if (!securityRefreshed) {
+                    IGrid g = node.getGrid();
+                    if (g != null) {
+                        securityRefreshed = true;
+                        ISecurityGrid sg = (ISecurityGrid) g.getCache(ISecurityGrid.class);
+                        long wt = bundle.getWorldObj().getTotalWorldTime();
+                        if (sg != null && sg.isAvailable() && (g != lastSecGrid.get() || wt != lastSecTick)) {
+                            lastSecGrid = new WeakReference<IGrid>(g);
+                            lastSecTick = wt;
+                            g.postEvent(new MENetworkSecurityChange());
+                        }
+                    }
+                }
             } finally {
                 updating = false;
             }
