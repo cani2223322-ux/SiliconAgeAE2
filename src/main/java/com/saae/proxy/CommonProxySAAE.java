@@ -26,6 +26,7 @@ public class CommonProxySAAE implements IGuiHandler {
         com.saae.gui.RenameFactorySA.register();
         com.saae.gui.DisposalActionSA.register();
         com.saae.gui.FluidTerminalNetSA.register();
+        com.saae.gui.InterfaceTerminalNetSA.register();
         NetworkRegistry.INSTANCE.registerGuiHandler(SAAEMod.instance, this);
         ModSAAE.recipes();
     }
@@ -61,6 +62,14 @@ public class CommonProxySAAE implements IGuiHandler {
                     net.minecraftforge.common.util.ForgeDirection.getOrientation(id - ModSAAE.GUI_INTERFACE_PART));
             if (part instanceof com.saae.part.PartPatternInterfaceSA) {
                 return new ContainerPatternInterfaceSA(p.inventory, ((com.saae.part.PartPatternInterfaceSA) part).logic());
+            }
+        }
+        if (id >= ModSAAE.GUI_IFACE_TERMINAL && id < ModSAAE.GUI_IFACE_TERMINAL + 6
+                && te instanceof appeng.api.parts.IPartHost) {
+            appeng.api.parts.IPart part = ((appeng.api.parts.IPartHost) te).getPart(
+                    net.minecraftforge.common.util.ForgeDirection.getOrientation(id - ModSAAE.GUI_IFACE_TERMINAL));
+            if (part instanceof com.saae.part.PartInterfaceTerminalSA) {
+                return new com.saae.gui.ContainerInterfaceTerminalSA(p.inventory, (com.saae.part.PartInterfaceTerminalSA) part);
             }
         }
         return null;

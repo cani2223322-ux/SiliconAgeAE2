@@ -23,7 +23,7 @@ import net.minecraftforge.oredict.ShapelessOreRecipe;
 public final class ModSAAE {
 
     public static final int GUI_INTERFACE = 0, GUI_ENCODER = 1, GUI_GATEWAY = 2, GUI_GATEWAY_ORES = 3, GUI_MULTI = 4,
-            GUI_FLUID_TERMINAL = 10, GUI_INTERFACE_PART = 20;
+            GUI_FLUID_TERMINAL = 10, GUI_INTERFACE_PART = 20, GUI_IFACE_TERMINAL = 30;
 
     public static final CreativeTabs TAB = new CreativeTabs(ReferenceSAAE.ASSETS) {
         @Override
@@ -39,6 +39,7 @@ public final class ModSAAE {
     public static Item drop;
     public static Item fluidTerminal;
     public static Item patternInterfacePart;
+    public static Item interfaceTerminal;
     public static Item meSmartCable;
 
     private ModSAAE() {
@@ -65,6 +66,8 @@ public final class ModSAAE {
         GameRegistry.registerItem(fluidTerminal, "fluidTerminal");
         patternInterfacePart = new com.saae.part.ItemPatternInterfacePartSA();
         GameRegistry.registerItem(patternInterfacePart, "patternInterfacePart");
+        interfaceTerminal = new com.saae.part.ItemInterfaceTerminalSA();
+        GameRegistry.registerItem(interfaceTerminal, "interfaceTerminal");
         meSmartCable = new com.saae.conduit.ItemMeSmartCableSA();
         GameRegistry.registerItem(meSmartCable, "meSmartCable");
         com.sc.conduit.MeConduitBridgeSC.set(new com.saae.conduit.MeConduitImplSA());
@@ -105,6 +108,15 @@ public final class ModSAAE {
             GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(fluidTerminal),
                     "SBS", "LTK", "SES",
                     'S', steel, 'B', tank, 'L', logic, 'T', meTerminal, 'K', transistor, 'E', eng));
+        }
+        ItemStack aeIfaceTerm = AEApi.instance().definitions().parts().interfaceTerminal().maybeStack(1).orNull();
+        if (aeIfaceTerm != null && com.sc.init.ModItems.ingot != null && com.sc.init.ModItems.siliconMaterial != null) {
+            ItemStack steel = com.sc.init.ModItems.ingot.stackOf(com.sc.util.Material.STEEL);
+            ItemStack transistor = com.sc.init.ModItems.siliconMaterial.stackOf(com.sc.util.SiliconMaterial.TRANSISTOR);
+            GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(interfaceTerminal),
+                    "SIS", "LTE", "SKS",
+                    'S', steel, 'I', new ItemStack(patternInterface), 'L', logic,
+                    'T', aeIfaceTerm, 'E', eng, 'K', transistor));
         }
         ItemStack annihilation = AEApi.instance().definitions().materials().annihilationCore().maybeStack(1).orNull();
         if (annihilation != null && com.sc.init.ModBlocks.disposalTank != null && com.sc.init.ModItems.siliconMaterial != null) {

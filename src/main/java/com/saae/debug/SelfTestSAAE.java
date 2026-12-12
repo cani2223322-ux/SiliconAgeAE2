@@ -51,6 +51,7 @@ public final class SelfTestSAAE {
             fluidTerminal();
             disposalTank();
             patternInterfacePart();
+            interfaceTerminal();
             meSmartCable();
         } catch (Throwable t) {
             failed++;
@@ -442,6 +443,33 @@ public final class SelfTestSAAE {
             }
         }
         check(blockToPart && partToBlock, "1x1 shapeless conversion recipes Block <-> Flat Panel are registered");
+    }
+
+    private static void interfaceTerminal() {
+        check(ModSAAE.interfaceTerminal instanceof appeng.api.parts.IPartItem,
+                "ME Improved Interface Terminal is registered as an AE2 IPartItem");
+        appeng.api.parts.IPart part = ((appeng.api.parts.IPartItem) ModSAAE.interfaceTerminal)
+                .createPartFromItemStack(new ItemStack(ModSAAE.interfaceTerminal));
+        check(part instanceof com.saae.part.PartInterfaceTerminalSA,
+                "Interface Terminal item creates PartInterfaceTerminalSA");
+        net.minecraft.nbt.NBTTagCompound tag = new net.minecraft.nbt.NBTTagCompound();
+        part.writeToNBT(tag);
+        com.saae.part.PartInterfaceTerminalSA restored = new com.saae.part.PartInterfaceTerminalSA(
+                new ItemStack(ModSAAE.interfaceTerminal));
+        restored.readFromNBT(tag);
+        check(restored.getItemStack(appeng.api.parts.PartItemStack.Break).getItem() == ModSAAE.interfaceTerminal,
+                "PartInterfaceTerminalSA survives NBT round-trip and drops itself");
+        boolean foundRecipe = false;
+        for (Object r : net.minecraft.item.crafting.CraftingManager.getInstance().getRecipeList()) {
+            if (r instanceof net.minecraft.item.crafting.IRecipe) {
+                ItemStack out = ((net.minecraft.item.crafting.IRecipe) r).getRecipeOutput();
+                if (out != null && out.getItem() == ModSAAE.interfaceTerminal) {
+                    foundRecipe = true;
+                    break;
+                }
+            }
+        }
+        check(foundRecipe, "ME Improved Interface Terminal mixed AE2+SiliconAge crafting recipe is registered");
     }
 
     private static void meSmartCable() {

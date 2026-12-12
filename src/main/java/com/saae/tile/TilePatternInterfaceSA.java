@@ -148,6 +148,99 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         }
     }
 
+    public ForgeDirection lockedSide() {
+        return lockedSide;
+    }
+
+    public int usedPatternSlots() {
+        int n = 0;
+        for (int i = 0; i < PATTERN_SLOTS; i++) {
+            if (patterns[i] != null) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /** First non-ME machine/inventory/fluid-handler neighbour icon (null if none). */
+    public ItemStack connectedMachineIcon() {
+        if (worldObj == null) {
+            return null;
+        }
+        ForgeDirection[] dirs = lockedSide != null
+                ? new ForgeDirection[]{lockedSide} : ForgeDirection.VALID_DIRECTIONS;
+        for (ForgeDirection d : dirs) {
+            TileEntity te = neighbour(d);
+            if (te == null || !(te instanceof IInventory || te instanceof IFluidHandler)) {
+                continue;
+            }
+            if (te instanceof com.sc.tileentity.TileEntityMachineSC) {
+                com.sc.machine.MachineType mt = ((com.sc.tileentity.TileEntityMachineSC) te).getMachineType();
+                if (mt != null) {
+                    net.minecraft.block.Block mb = com.sc.block.BlockMachineSC.blockFor(mt);
+                    if (mb != null) {
+                        return new ItemStack(mb, 1, com.sc.block.BlockMachineSC.metaFor(mt));
+                    }
+                }
+            }
+            int nx = xCoord + d.offsetX, ny = yCoord + d.offsetY, nz = zCoord + d.offsetZ;
+            net.minecraft.block.Block b = worldObj.getBlock(nx, ny, nz);
+            if (b != null && net.minecraft.item.Item.getItemFromBlock(b) != null) {
+                int meta = worldObj.getBlockMetadata(nx, ny, nz);
+                return new ItemStack(b, 1, b.damageDropped(meta));
+            }
+        }
+        return null;
+    }
+
+    /** Number of connected non-ME machine/inventory/fluid-handler neighbours. */
+    public int connectedMachineCount() {
+        if (worldObj == null) {
+            return 0;
+        }
+        int count = 0;
+        ForgeDirection[] dirs = lockedSide != null
+                ? new ForgeDirection[]{lockedSide} : ForgeDirection.VALID_DIRECTIONS;
+        for (ForgeDirection d : dirs) {
+            TileEntity te = neighbour(d);
+            if (te != null && (te instanceof IInventory || te instanceof IFluidHandler)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /** Lowercase newline-separated output names of stored patterns for fast terminal search. */
+    public String patternSearchBlob() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < PATTERN_SLOTS; i++) {
+            ItemStack p = patterns[i];
+            if (p == null) {
+                continue;
+            }
+            FluidPatternData data = FluidPatternData.read(p);
+            if (data == null) {
+                continue;
+            }
+            for (ItemStack out : data.outputs) {
+                if (out != null) {
+                    if (sb.length() > 0) sb.append('\n');
+                    sb.append(out.getDisplayName());
+                }
+            }
+            for (FluidStack fl : data.fluids) {
+                if (fl != null && fl.getFluid() != null) {
+                    if (sb.length() > 0) sb.append('\n');
+                    sb.append(fl.getFluid().getLocalizedName(fl));
+                }
+            }
+            if (sb.length() > 600) {
+                break;
+            }
+        }
+        return sb.toString();
+    }
+
     // ---- the grid ----
 
     @Override

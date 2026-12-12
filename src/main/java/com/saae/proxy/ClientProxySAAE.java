@@ -25,6 +25,7 @@ public class ClientProxySAAE extends CommonProxySAAE {
         super.preInit(e);
         MinecraftForge.EVENT_BUS.register(new com.saae.part.PartFluidTerminalSA.TextureHooks());
         MinecraftForge.EVENT_BUS.register(new com.saae.part.PartPatternInterfaceSA.TextureHooks());
+        MinecraftForge.EVENT_BUS.register(new com.saae.part.PartInterfaceTerminalSA.TextureHooks());
         MinecraftForge.EVENT_BUS.register(new com.saae.conduit.MeConduitImplSA.TextureHooks());
     }
 
@@ -36,6 +37,9 @@ public class ClientProxySAAE extends CommonProxySAAE {
         }
         if (ModSAAE.patternInterfacePart instanceof IPartItem) {
             AEApi.instance().partHelper().setItemBusRenderer((IPartItem) ModSAAE.patternInterfacePart);
+        }
+        if (ModSAAE.interfaceTerminal instanceof IPartItem) {
+            AEApi.instance().partHelper().setItemBusRenderer((IPartItem) ModSAAE.interfaceTerminal);
         }
         if (ModSAAE.meSmartCable != null) {
             net.minecraftforge.client.MinecraftForgeClient.registerItemRenderer(
@@ -67,6 +71,12 @@ public class ClientProxySAAE extends CommonProxySAAE {
             IPart part = ((IPartHost) te).getPart(ForgeDirection.getOrientation(id - ModSAAE.GUI_INTERFACE_PART));
             if (part instanceof com.saae.part.PartPatternInterfaceSA) {
                 return new GuiPatternInterfaceSA(p.inventory, ((com.saae.part.PartPatternInterfaceSA) part).logic());
+            }
+        }
+        if (id >= ModSAAE.GUI_IFACE_TERMINAL && id < ModSAAE.GUI_IFACE_TERMINAL + 6 && te instanceof IPartHost) {
+            IPart part = ((IPartHost) te).getPart(ForgeDirection.getOrientation(id - ModSAAE.GUI_IFACE_TERMINAL));
+            if (part instanceof com.saae.part.PartInterfaceTerminalSA) {
+                return new com.saae.gui.GuiInterfaceTerminalSA(p.inventory, (com.saae.part.PartInterfaceTerminalSA) part);
             }
         }
         return null;
