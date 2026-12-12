@@ -75,6 +75,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
     public int jobMb;
     public int shortAmount;
     private boolean patternsChanged;
+    private boolean wasOnline;
 
     // Optional embedded host when running inside PartPatternInterfaceSA (cable bus panel)
     private ForgeDirection lockedSide;
@@ -107,6 +108,13 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         this.externalNode = gridNode;
         if (worldObj == null || worldObj.isRemote) {
             return;
+        }
+        boolean nowOnline = online();
+        if (nowOnline != wasOnline) {
+            wasOnline = nowOnline;
+            if (nowOnline) {
+                patternsChanged = true;
+            }
         }
         if (patternsChanged && gridNode != null) {
             patternsChanged = false;
@@ -259,6 +267,13 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
             }
             node.updateState();
         }
+        boolean nowOnline = online();
+        if (nowOnline != wasOnline) {
+            wasOnline = nowOnline;
+            if (nowOnline) {
+                patternsChanged = true;
+            }
+        }
         if (patternsChanged) {
             patternsChanged = false;
             IGrid g = node.getGrid();
@@ -353,10 +368,16 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
 
     @Override
     public void onGridNotification(GridNotification n) {
+        if (online()) {
+            patternsChanged = true;
+        }
     }
 
     @Override
     public void setNetworkStatus(IGrid grid, int channelsInUse) {
+        if (online()) {
+            patternsChanged = true;
+        }
     }
 
     @Override
@@ -371,6 +392,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
 
     @Override
     public void gridChanged() {
+        patternsChanged = true;
     }
 
     @Override

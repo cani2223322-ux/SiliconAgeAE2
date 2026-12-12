@@ -492,11 +492,13 @@ public class PartPatternInterfaceSA
     @Override
     public void onGridNotification(GridNotification notification) {
         refreshState();
+        notifyPatternsChanged();
     }
 
     @Override
     public void setNetworkStatus(IGrid grid, int channelsInUse) {
         refreshState();
+        notifyPatternsChanged();
     }
 
     @Override
@@ -512,6 +514,16 @@ public class PartPatternInterfaceSA
     @Override
     public void gridChanged() {
         refreshState();
+        notifyPatternsChanged();
+    }
+
+    private void notifyPatternsChanged() {
+        if (node != null && node.isActive()) {
+            IGrid g = node.getGrid();
+            if (g != null) {
+                g.postEvent(new MENetworkCraftingPatternChange(this, node));
+            }
+        }
     }
 
     @Override
