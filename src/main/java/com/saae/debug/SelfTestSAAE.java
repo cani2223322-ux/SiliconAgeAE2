@@ -753,6 +753,20 @@ public final class SelfTestSAAE {
                         && com.saae.item.ItemFluidDropSA.isToken(cvdDet.getInputs()[0].getItemStack())
                         && cvdDet.fluids().size() >= 2 && !beforeFluidOnly && afterFluidOnly,
                 "Fluid-only pattern (CVD Chamber) attaches 1 virtual order token for AE2 and enables interface token storage");
+
+        // Chemistry plant solid output slots (e.g. polymer plates / rubber) exposed via meOutputs() & drained via meTakeOutput()
+        com.sc.tileentity.TileEntityFactoryChemAdvSC chemAdv = new com.sc.tileentity.TileEntityFactoryChemAdvSC();
+        ItemStack chemByprod = new ItemStack(Items.paper, 42);
+        chemAdv.setInventorySlotContents(com.sc.tileentity.TileEntityFactorySC.FIRST_OUT, chemByprod.copy());
+        int chemFound = 0;
+        for (ItemStack out : chemAdv.meOutputs()) {
+            if (out != null && out.isItemEqual(chemByprod)) {
+                chemFound += out.stackSize;
+            }
+        }
+        int chemTaken = chemAdv.meTakeOutput(chemByprod, 42, true);
+        check(chemFound == 42 && chemTaken == 42 && chemAdv.getStackInSlot(com.sc.tileentity.TileEntityFactorySC.FIRST_OUT) == null,
+                "Chemistry plant solid output slots (by-products) are visible to gateway meOutputs() and drained cleanly");
     }
 
     private static void insertion() {

@@ -1057,8 +1057,8 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
                 }
             }
             // Local ore selection remains independent. Assigned metal lots get their supplies from the group.
-            if ((plant instanceof TileEntityFactoryAdvSC && (byproducts || hasOreList()))
-                    || (plant instanceof TileEntityFactoryElecSC && byproducts)) {
+            if (plant instanceof TileEntityFactorySC
+                    && (byproducts || (plant instanceof TileEntityFactoryAdvSC && hasOreList()))) {
                 exportItems((TileEntityFactorySC) plant, sg.getItemInventory(), new MachineSource(this), true);
             }
             if (plant instanceof TileEntityFactoryAdvSC && feed && hasOreList() && oreLineOn()) {
@@ -1159,17 +1159,22 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             if (oreList && feed && oreLineOn() && ((TileEntityFactorySC) plant).meWorking()) {
                 feedOreList((TileEntityFactorySC) plant, items, src);
             }
-        } else if (byproducts && fluids != null) {
-            for (int l = 0; l < n; l++) {                     // a line that is off yet its product piles up: made on the way
-                if (order[l] > 0 || plant.meLineOn(l)) {
-                    continue;
-                }
-                Fluid f = plant.meLineFluid(l);
-                int got = f == null ? 0 : plant.meTake(l, BYPRODUCT_STEP, false);
-                if (got > 0) {
-                    IAEFluidStack left = fluids.injectItems(AEApi.instance().storage().createFluidStack(new FluidStack(f, got)),
-                            Actionable.MODULATE, src);
-                    plant.meTake(l, got - (left == null ? 0 : (int) left.getStackSize()), true);
+        } else if (byproducts) {
+            if (plant instanceof TileEntityFactorySC) {
+                exportItems((TileEntityFactorySC) plant, items, src, false);
+            }
+            if (fluids != null) {
+                for (int l = 0; l < n; l++) {                     // a line that is off yet its product piles up: made on the way
+                    if (order[l] > 0 || plant.meLineOn(l)) {
+                        continue;
+                    }
+                    Fluid f = plant.meLineFluid(l);
+                    int got = f == null ? 0 : plant.meTake(l, BYPRODUCT_STEP, false);
+                    if (got > 0) {
+                        IAEFluidStack left = fluids.injectItems(AEApi.instance().storage().createFluidStack(new FluidStack(f, got)),
+                                Actionable.MODULATE, src);
+                        plant.meTake(l, got - (left == null ? 0 : (int) left.getStackSize()), true);
+                    }
                 }
             }
         }
