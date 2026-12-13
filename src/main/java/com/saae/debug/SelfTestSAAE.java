@@ -706,6 +706,20 @@ public final class SelfTestSAAE {
                         && bp.getInputs().length == 2 && bp.getOutputs().length == 1
                         && !gw.pushPattern(bp, null),
                 "Blocked electronics pattern carries missing tools/blockers, is recognized as factoryBlocked, and is refused by pushPattern");
+
+        java.lang.reflect.Method varM = com.saae.tile.TileFactoryGatewaySA.class.getDeclaredMethod("variants", int.class);
+        varM.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        List<ItemStack> copperVars = (List<ItemStack>) varM.invoke(gw, com.sc.tileentity.TileEntityFactoryElecAdvSC.M_COPPER);
+        boolean hasAltCopper = false;
+        ItemStack saCopper = adv.sample(com.sc.tileentity.TileEntityFactoryElecAdvSC.M_COPPER);
+        for (ItemStack c : copperVars) {
+            if (!c.isItemEqual(saCopper)) {
+                hasAltCopper = true;
+            }
+        }
+        check(copperVars.size() >= 2 && hasAltCopper,
+                "Gateway material variants expand OreDictionary equivalents (e.g. foreign mod ingotCopper, count=" + copperVars.size() + ")");
     }
 
     private static void insertion() {

@@ -1137,18 +1137,38 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
      * ore) first. An older core without the variants: its one sample.
      */
     List<ItemStack> variants(int m) {
-        List<ItemStack> v = new ArrayList<ItemStack>();
+        List<ItemStack> base = new ArrayList<ItemStack>();
         try {
             for (ItemStack s : plant.meMaterialVariants(m)) {
-                v.add(s);
+                if (s != null) {
+                    base.add(s);
+                }
             }
         } catch (AbstractMethodError e) {
-            v.add(plant.meMaterial(m));
+            ItemStack s = plant.meMaterial(m);
+            if (s != null) {
+                base.add(s);
+            }
         }
-        if (feedOre && v.size() > 1) {
-            v.add(v.remove(0));
+        if (feedOre && base.size() > 1) {
+            base.add(base.remove(0));
         }
-        return v;
+        List<ItemStack> out = new ArrayList<ItemStack>();
+        for (ItemStack s : base) {
+            for (ItemStack alt : com.saae.pattern.CoreRecipesSA.oreVariants(s)) {
+                boolean seen = false;
+                for (ItemStack e : out) {
+                    if (e.isItemEqual(alt) && ItemStack.areItemStackTagsEqual(e, alt)) {
+                        seen = true;
+                        break;
+                    }
+                }
+                if (!seen) {
+                    out.add(alt);
+                }
+            }
+        }
+        return out;
     }
 
     /** The lines the gateway switched on itself go off again. */
@@ -1168,14 +1188,18 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     /** A stack of each material and water from the network. */
     private void feed(IMEMonitor<IAEItemStack> items, IMEMonitor<IAEFluidStack> fluids, MachineSource src) {
         for (int m = 0; m < plant.meMaterials(); m++) {
+            int remaining = MATERIAL_KEEP - plant.meMaterialStock(m);
+            if (remaining <= 0 || !materialWanted(m)) {
+                continue;
+            }
             for (ItemStack sample : variants(m)) {
-                int need = MATERIAL_KEEP - plant.meMaterialStock(m);
-                if (need <= 0) {
+                if (remaining <= 0) {
                     break;
                 }
-                if (sample == null || !materialWanted(m)) {
+                if (sample == null) {
                     continue;
                 }
+                int need = remaining;
                 if (itemLines()) {
                     int line = itemLineOf(sample);
                     if (line >= 0 && (order[line] > 0 || keep[line] > 0)) {
@@ -1183,7 +1207,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
                     }
                     need = Math.min(need, plant.meInputRoom(sample));
                 }
-                feedItem(items, src, sample, need);
+                remaining -= feedItem(items, src, sample, need);
             }
         }
         if (plant instanceof TileEntityFactorySC) {
@@ -1212,10 +1236,12 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         MachineSource src = new MachineSource(this);
         int[][] material = {{0}, {1}, {3,4}, {2,4,5,6}};
         for (int m : material[line]) {
+            int left = remaining - plant.meMaterialStock(m);
             for (ItemStack sample : variants(m)) {
+                if (left <= 0) break;
                 if (sample == null) continue;
-                int need = Math.min(remaining - plant.meMaterialStock(m), plant.meInputRoom(sample));
-                feedItem(storage.getItemInventory(), src, sample, need);
+                int need = Math.min(left, plant.meInputRoom(sample));
+                left -= feedItem(storage.getItemInventory(), src, sample, need);
             }
         }
         if (line == 3 && storage.getFluidInventory() != null) {
@@ -1229,20 +1255,24 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         return !security.isAvailable() || security.hasPermission(player, appeng.api.config.SecurityPermissions.BUILD);
     }
 
-    private void feedItem(IMEMonitor<IAEItemStack> items, MachineSource src, ItemStack sample, int need) {
+    private int feedItem(IMEMonitor<IAEItemStack> items, MachineSource src, ItemStack sample, int need) {
         if (need <= 0) {
-            return;
+            return 0;
         }
         IAEItemStack request = AEApi.instance().storage().createItemStack(sample).setStackSize(need);
         IAEItemStack got = items.extractItems(request, Actionable.MODULATE, src);
         if (got != null && got.getStackSize() > 0) {
+            int pulled = (int) got.getStackSize();
             ItemStack toPlant = got.getItemStack();
-            toPlant.stackSize = (int) got.getStackSize();
+            toPlant.stackSize = pulled;
             plant.meOffer(toPlant);
+            int accepted = pulled - toPlant.stackSize;
             if (toPlant.stackSize > 0) {
                 putItems(items, toPlant, toPlant.stackSize, src);
             }
+            return Math.max(0, accepted);
         }
+        return 0;
     }
 
     private void feedFluids(TileEntityFactorySC factory, Fluid[] inputs, IMEMonitor<IAEFluidStack> fluids, MachineSource src) {
