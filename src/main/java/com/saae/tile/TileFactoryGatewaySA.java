@@ -110,6 +110,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     protected boolean patternsChanged = true;
     private long previousMissingMachines;
     private long previousOfferMask = -1L;
+    private int previousBlockerSig = Integer.MIN_VALUE;
     private String plantKey = "";
 
     /** Sputter target variant chosen by the player for electronics plants: 0=Cu, 1=Al, 2=W. */
@@ -422,6 +423,101 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             }
         }
         return mask;
+    }
+
+    /**
+     * Missing requirements for an electronics line when it cannot be offered as ready.
+     * Returns null when the plant is not an online formed electronics plant, or empty list when ready.
+     */
+    public List<ItemStack> lineBlockers(int line) {
+        if (!(plant instanceof TileEntityFactoryElecSC) || !online() || line < 0 || line >= lines()) {
+            return null;
+        }
+        TileEntityFactoryElecSC elec = (TileEntityFactoryElecSC) plant;
+        if (!elec.formed()) {
+            return null;
+        }
+        if (canOfferLine(line)) {
+            return Collections.emptyList();
+        }
+        List<ItemStack> out = new ArrayList<ItemStack>();
+        if (elec.off()) {
+            out.add(ItemFluidDropSA.blocker("saae.blocker.off", null));
+        }
+        int missing = -1;
+        try {
+            FactoryMEJobsSC j = FactoryMEJobsSC.of(elec);
+            if (j != null) {
+                missing = j.missingMachine(line);
+            }
+        } catch (Throwable ignored) {
+        }
+        if (missing >= 0) {
+            com.sc.machine.MachineType mt = elec.kind(missing);
+            String mKey = mt == null ? "sc.gui.factory.line.kinds." + missing
+                    : new ItemStack(com.sc.block.BlockMachineSC.blockFor(mt), 1, com.sc.block.BlockMachineSC.metaFor(mt)).getUnlocalizedName() + ".name";
+            out.add(ItemFluidDropSA.blocker("saae.blocker.nomachine", mKey));
+        }
+        int mask = elec.meToolMask(line);
+        for (int col = 0; col < 7; col++) {
+            if ((mask & (1 << col)) == 0) {
+                continue;
+            }
+            if (elec.meHasTool(col, false) || elec.meHasTool(col, true)) {
+                continue;
+            }
+            if (feed) {
+                if ((cachedToolMeMask & (1 << col)) == 0) {
+                    ItemStack sample = TileEntityFactoryElecSC.meToolSample(col, sputterTarget);
+                    if (sample != null) {
+                        sample.stackSize = 1;
+                        out.add(sample);
+                    }
+                }
+            } else {
+                out.add(ItemFluidDropSA.blocker("saae.blocker.nofeed", "sc.gui.factory.elec.tool." + col));
+            }
+        }
+        if (out.isEmpty()) {
+            out.add(ItemFluidDropSA.blocker("saae.blocker.generic", null));
+        }
+        if (out.size() > FluidPatternData.MAX_IN) {
+            return new ArrayList<ItemStack>(out.subList(0, FluidPatternData.MAX_IN));
+        }
+        return out;
+    }
+
+    /** Compact change-detection signature for electronics line blockers. */
+    public int blockerSignature() {
+        if (!(plant instanceof TileEntityFactoryElecSC) || !online()) {
+            return 0;
+        }
+        TileEntityFactoryElecSC elec = (TileEntityFactoryElecSC) plant;
+        if (!elec.formed()) {
+            return 0;
+        }
+        int h = 17;
+        h = 31 * h + (elec.off() ? 1 : 0);
+        h = 31 * h + (feed ? 1 : 0);
+        h = 31 * h + sputterTarget;
+        h = 31 * h + cachedToolMeMask;
+        int toolBits = 0;
+        for (int col = 0; col < 7; col++) {
+            if (elec.meHasTool(col, false) || elec.meHasTool(col, true)) {
+                toolBits |= 1 << col;
+            }
+        }
+        h = 31 * h + toolBits;
+        FactoryMEJobsSC j = null;
+        try {
+            j = FactoryMEJobsSC.of(elec);
+        } catch (Throwable ignored) {
+        }
+        int n = lines();
+        for (int l = 0; l < n; l++) {
+            h = 31 * h + (j == null ? -1 : j.missingMachine(l));
+        }
+        return h;
     }
 
     private boolean toolAvailableInME(IGrid g, IStorageGrid sg, ItemStack sample) {
@@ -742,8 +838,10 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         }
         if (!grouped && plant != null && online()) {
             long offer = offerMask();
-            if (offer != previousOfferMask) {
+            int bsig = blockerSignature();
+            if (offer != previousOfferMask || bsig != previousBlockerSig) {
                 previousOfferMask = offer;
+                previousBlockerSig = bsig;
                 patternsChanged = true;
             }
         }
@@ -1193,6 +1291,13 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             feed = true;
             feedOre = false;
         }
+        if (node != null && node.getGrid() != null) {
+            IGrid g = node.getGrid();
+            refreshToolMeMask(g, (IStorageGrid) g.getCache(IStorageGrid.class));
+        } else {
+            cachedToolMeMask = 0;
+        }
+        patternsChanged = true;
         markDirty();
     }
 
@@ -1238,16 +1343,39 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         return new FluidPatternDetails(pattern, data);
     }
 
+    public static FluidPatternDetails blockedItemOption(ItemStack item, List<ItemStack> blockers) {
+        if (item == null || blockers == null || blockers.isEmpty() || ModSAAE.fluidPattern == null) {
+            return null;
+        }
+        ItemStack result = item.copy();
+        result.stackSize = 1;
+        FluidPatternData data = new FluidPatternData(blockers, Collections.<FluidStack>emptyList(),
+                Collections.singletonList(result), FluidPatternData.FACTORY_BLOCKED);
+        if (!data.valid()) {
+            return null;
+        }
+        ItemStack pattern = new ItemStack(ModSAAE.fluidPattern);
+        data.write(pattern);
+        return new FluidPatternDetails(pattern, data);
+    }
+
     @Override
     public void provideCrafting(ICraftingProviderHelper helper) {
         if (!online() || plant == null || grouped) {
             return;
         }
         for (int l = 0; l < lines(); l++) {
+            ItemStack item = lineItem(l);
             if (!canOfferLine(l)) {
+                List<ItemStack> blockers = lineBlockers(l);
+                if (item != null && blockers != null && !blockers.isEmpty()) {
+                    FluidPatternDetails bd = blockedItemOption(item, blockers);
+                    if (bd != null) {
+                        helper.addCraftingOption(this, bd);
+                    }
+                }
                 continue;
             }
-            ItemStack item = lineItem(l);
             FluidPatternDetails d = item == null ? lineOption(plant.meLineFluid(l)) : itemOption(item);
             if (d != null) {
                 helper.addCraftingOption(this, d);
@@ -1266,6 +1394,9 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             return false;
         }
         FluidPatternData data = ((FluidPatternDetails) pattern).data;
+        if (data.isFactoryBlocked()) {
+            return false;
+        }
         boolean item = data.isFactoryItem();
         int l = item && data.outputs.size() == 1 ? itemLineOf(data.outputs.get(0)) : lineOf(data.factoryFluid());
         int amount = item ? 1 : BUCKET;

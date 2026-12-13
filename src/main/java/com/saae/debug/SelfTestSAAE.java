@@ -693,6 +693,19 @@ public final class SelfTestSAAE {
         boolean clicked = cont.enchantItem(null, com.saae.gui.ContainerFactoryGatewaySA.BTN_TARGET);
         check(savedTarget == 2 && gw2.sputterTarget == 0 && clicked && gw.sputterTarget == 0 && !gw.canOfferLine(2),
                 "Gateway sputterTarget persists in NBT, cycles via BTN_TARGET, and blocks offline/unready electronics lines");
+
+        ItemStack blk = com.saae.item.ItemFluidDropSA.blocker("saae.blocker.off", null);
+        ItemStack mem = adv.meLineItem(2);
+        ItemStack freshWire = com.sc.tileentity.TileEntityFactoryElecSC.meToolSample(0, 0);
+        FluidPatternDetails bp = com.saae.tile.TileFactoryGatewaySA.blockedItemOption(mem,
+                java.util.Arrays.asList(freshWire, blk));
+        FluidPatternData bpd = bp == null ? null : FluidPatternData.read(bp.getPattern());
+        check(com.saae.item.ItemFluidDropSA.isBlocker(blk) && !com.saae.item.ItemFluidDropSA.isToken(blk)
+                        && com.saae.item.ItemFluidDropSA.fluidOf(blk) == null
+                        && bp != null && bpd != null && bpd.isFactoryBlocked() && !bpd.isFactoryItem()
+                        && bp.getInputs().length == 2 && bp.getOutputs().length == 1
+                        && !gw.pushPattern(bp, null),
+                "Blocked electronics pattern carries missing tools/blockers, is recognized as factoryBlocked, and is refused by pushPattern");
     }
 
     private static void insertion() {

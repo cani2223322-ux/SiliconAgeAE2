@@ -76,6 +76,7 @@ public final class FluidPatternData {
     public static final String FACTORY = "factory:";
 
     public static final String FACTORY_ITEM = "factory-item";
+    public static final String FACTORY_BLOCKED = "factory-blocked";
 
     public boolean isFactory() {
         return isFactoryItem() || source != null && source.startsWith(FACTORY);
@@ -83,6 +84,10 @@ public final class FluidPatternData {
 
     public boolean isFactoryItem() {
         return FACTORY_ITEM.equals(source);
+    }
+
+    public boolean isFactoryBlocked() {
+        return FACTORY_BLOCKED.equals(source);
     }
 
     /** The product's fluid name of a factory line (null - not one). */

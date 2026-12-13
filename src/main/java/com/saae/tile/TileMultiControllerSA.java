@@ -43,6 +43,7 @@ import net.minecraftforge.fluids.FluidRegistry;
 public class TileMultiControllerSA extends TileFactoryGatewaySA {
     private static final Material[] PRODUCTS = {Material.MAGNESIUM, Material.ALUMINIUM, Material.STEEL, Material.TITANIUM};
     private int advertised;
+    private int advertisedBlockers;
     public ItemStack product(int line) {
         if (line < ELECTRONICS) return ModItems.ingot.stackOf(PRODUCTS[line]);
         if (line >= CHEMISTRY) return ItemFluidDropSA.of(fluid(line),1);
@@ -232,20 +233,65 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
         }
         return result;
     }
+    private List<ItemStack> bestElectronicsBlockers(Group g, int l) {
+        if (l < ELECTRONICS || l >= CHEMISTRY) {
+            return null;
+        }
+        List<ItemStack> best = null;
+        for (Member m : g.members) {
+            TileFactoryGatewaySA t = reachable(m);
+            if (t == null || m.detach || l < m.offset || l >= m.offset + m.lines) {
+                continue;
+            }
+            List<ItemStack> blockers = t.lineBlockers(l - m.offset);
+            if (blockers != null && !blockers.isEmpty() && (best == null || blockers.size() < best.size())) {
+                best = blockers;
+            }
+        }
+        return best;
+    }
+
+    private int electronicsBlockerSig(Group g) {
+        int h = 1;
+        for (Member m : g.members) {
+            if (m.offset != ELECTRONICS || m.detach) {
+                continue;
+            }
+            TileFactoryGatewaySA t = reachable(m);
+            if (t != null) {
+                h = 31 * h + t.blockerSignature();
+            }
+        }
+        return h;
+    }
+
     @Override
     public void provideCrafting(ICraftingProviderHelper helper) {
         if (!online() || !active())
             return;
-        int available = mask(group());
-        for (int l = 0; l < LINES; l++)
-            if ((available & 1 << l) != 0)
-                helper.addCraftingOption(this, l<CHEMISTRY ? itemOption(product(l)) : lineOption(fluid(l)));
+        Group g = group();
+        int available = mask(g);
+        for (int l = 0; l < LINES; l++) {
+            if ((available & 1 << l) != 0) {
+                helper.addCraftingOption(this, l < CHEMISTRY ? itemOption(product(l)) : lineOption(fluid(l)));
+            } else if (l >= ELECTRONICS && l < CHEMISTRY) {
+                List<ItemStack> blockers = bestElectronicsBlockers(g, l);
+                if (blockers != null && !blockers.isEmpty()) {
+                    FluidPatternDetails bd = blockedItemOption(product(l), blockers);
+                    if (bd != null) {
+                        helper.addCraftingOption(this, bd);
+                    }
+                }
+            }
+        }
     }
     @Override
     public boolean pushPattern(ICraftingPatternDetails pattern, InventoryCrafting table) {
         if (!(pattern instanceof FluidPatternDetails) || !active())
             return false;
         FluidPatternData data = ((FluidPatternDetails) pattern).data;
+        if (data.isFactoryBlocked())
+            return false;
         if (data.outputs.size()!=1 || !data.isFactoryItem() && data.factoryFluid()==null)
             return false;
         Group g = group();
@@ -285,8 +331,10 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
         Group g = group();
         boolean run = active();
         int flags = run ? mask(g) : 0;
-        if (flags != advertised || patternsChanged) {
+        int bsig = run ? electronicsBlockerSig(g) : 0;
+        if (flags != advertised || bsig != advertisedBlockers || patternsChanged) {
             advertised = flags;
+            advertisedBlockers = bsig;
             patternsChanged = false;
             grid().postEvent(new MENetworkCraftingPatternChange(this, getActionableNode()));
             grid().postEvent(new MENetworkCellArrayUpdate());

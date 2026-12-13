@@ -27,6 +27,9 @@ public class ItemFluidDropSA extends Item {
     /** Damage 1: a gateway's order token - a line's crafting option takes one (AE2 runs no job with nothing in), the gateway's storage
      *  always has them and swallows them back. */
     public static final int TOKEN = 1;
+    /** Damage 2: a non-craftable blocker indicator shown in AE2's crafting plan when a plant line is not ready. */
+    public static final int BLOCKER = 2;
+    public static final String BLOCKER_KEY = "K", BLOCKER_ARG = "A";
 
     public ItemFluidDropSA() {
         setUnlocalizedName(ReferenceSAAE.ASSETS + ".drop");
@@ -41,6 +44,21 @@ public class ItemFluidDropSA extends Item {
 
     public static boolean isToken(ItemStack s) {
         return s != null && s.getItem() == ModSAAE.drop && s.getItemDamage() == TOKEN;
+    }
+
+    public static ItemStack blocker(String key, String argKey) {
+        ItemStack s = new ItemStack(ModSAAE.drop, 1, BLOCKER);
+        NBTTagCompound t = new NBTTagCompound();
+        t.setString(BLOCKER_KEY, key == null ? "" : key);
+        if (argKey != null && !argKey.isEmpty()) {
+            t.setString(BLOCKER_ARG, argKey);
+        }
+        s.setTagCompound(t);
+        return s;
+    }
+
+    public static boolean isBlocker(ItemStack s) {
+        return s != null && s.getItem() == ModSAAE.drop && s.getItemDamage() == BLOCKER;
     }
 
     /** `mb` drops of `f` (the stack size may pass 64 - AE2 counts it). */
@@ -65,6 +83,15 @@ public class ItemFluidDropSA extends Item {
         if (isToken(s)) {
             return LangSAAE.tr("item.siliconageae2.token.name");
         }
+        if (isBlocker(s)) {
+            NBTTagCompound t = s.getTagCompound();
+            String key = t == null ? "" : t.getString(BLOCKER_KEY);
+            String arg = t == null ? "" : t.getString(BLOCKER_ARG);
+            if (key.isEmpty()) {
+                return LangSAAE.tr("saae.blocker.generic");
+            }
+            return arg.isEmpty() ? LangSAAE.tr(key) : LangSAAE.tr(key, LangSAAE.tr(arg));
+        }
         Fluid f = fluidOf(s);
         return LangSAAE.tr("item.siliconageae2.drop.name", f == null ? "?" : f.getLocalizedName(new FluidStack(f, 1)));
     }
@@ -72,6 +99,9 @@ public class ItemFluidDropSA extends Item {
     @Override
     @SideOnly(Side.CLIENT)
     public int getColorFromItemStack(ItemStack s, int pass) {
+        if (isBlocker(s)) {
+            return 0xFF4A4A;
+        }
         Fluid f = fluidOf(s);
         if (isToken(s)) {
             return 0xFFB028;
@@ -84,6 +114,7 @@ public class ItemFluidDropSA extends Item {
     @SideOnly(Side.CLIENT)
     @SuppressWarnings({"rawtypes", "unchecked"})
     public void addInformation(ItemStack s, EntityPlayer p, List list, boolean adv) {
-        ItemBlockTipSAAE.wrap(list, "", LangSAAE.tr(isToken(s) ? "saae.token.tip" : "saae.drop.tip"));
+        String key = isBlocker(s) ? "saae.blocker.tip" : isToken(s) ? "saae.token.tip" : "saae.drop.tip";
+        ItemBlockTipSAAE.wrap(list, "", LangSAAE.tr(key));
     }
 }
