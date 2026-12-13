@@ -5,11 +5,13 @@ import java.util.EnumSet;
 import java.util.List;
 
 import com.saae.init.ModSAAE;
+import com.saae.item.ItemFluidDropSA;
 import com.saae.pattern.FluidPatternData;
 import com.saae.pattern.FluidPatternDetails;
 import com.saae.pattern.ItemFluidPatternSA;
 
 import appeng.api.AEApi;
+import appeng.api.config.AccessRestriction;
 import appeng.api.config.Actionable;
 import appeng.api.networking.GridFlags;
 import appeng.api.networking.GridNotification;
@@ -20,13 +22,20 @@ import appeng.api.networking.IGridNode;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.networking.crafting.ICraftingProvider;
 import appeng.api.networking.crafting.ICraftingProviderHelper;
+import appeng.api.networking.events.MENetworkCellArrayUpdate;
 import appeng.api.networking.events.MENetworkCraftingPatternChange;
+import appeng.api.networking.security.BaseActionSource;
 import appeng.api.networking.security.IActionHost;
 import appeng.api.networking.security.MachineSource;
 import appeng.api.networking.storage.IStorageGrid;
+import appeng.api.storage.ICellContainer;
+import appeng.api.storage.IMEInventory;
+import appeng.api.storage.IMEInventoryHandler;
 import appeng.api.storage.IMEMonitor;
+import appeng.api.storage.StorageChannel;
 import appeng.api.storage.data.IAEFluidStack;
 import appeng.api.storage.data.IAEItemStack;
+import appeng.api.storage.data.IItemList;
 import appeng.api.util.AECableType;
 import appeng.api.util.AEColor;
 import appeng.api.util.DimensionalCoord;
@@ -51,7 +60,7 @@ import net.minecraftforge.fluids.IFluidHandler;
  * fluid handlers (a factory's item hatch and fluid hatch may be two different neighbours). The next job is
  * taken once the buffer is empty.
  */
-public class TilePatternInterfaceSA extends TileEntity implements IInventory, IGridBlock, IActionHost, ICraftingProvider {
+public class TilePatternInterfaceSA extends TileEntity implements IInventory, IGridBlock, IActionHost, ICraftingProvider, ICellContainer {
 
     public static final int PATTERN_SLOTS = 36;
     /** Ticks between pushes into the neighbours. */
@@ -75,6 +84,8 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
     public int jobMb;
     public int shortAmount;
     private boolean patternsChanged;
+    private boolean tokensDirty;
+    private boolean wasFluidOnly;
     private boolean wasOnline;
 
     // Optional embedded host when running inside PartPatternInterfaceSA (cable bus panel)
@@ -123,6 +134,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
                 g.postEvent(new MENetworkCraftingPatternChange(partProvider != null ? partProvider : this, gridNode));
             }
         }
+        refreshTokens(gridNode == null ? null : gridNode.getGrid(), false);
         if (!(sendItems.isEmpty() && sendFluids.isEmpty())) {
             pushOut();
         }
@@ -133,6 +145,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
                 checkDefects();
             }
             if (online()) {
+                refreshTokens(gridNode == null ? null : gridNode.getGrid(), true);
                 checkTools();
                 collect();
             }
@@ -277,6 +290,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
             wasOnline = nowOnline;
             if (nowOnline) {
                 patternsChanged = true;
+                tokensDirty = true;
             }
         }
         if (patternsChanged) {
@@ -286,6 +300,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
                 g.postEvent(new MENetworkCraftingPatternChange(this, node));
             }
         }
+        refreshTokens(node.getGrid(), worldObj.getTotalWorldTime() % WATCH_EVERY == 0);
         if (worldObj.getTotalWorldTime() % PUSH_EVERY == 0 && !(sendItems.isEmpty() && sendFluids.isEmpty())) {
             pushOut();
         }
@@ -479,7 +494,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         }
         for (int i = 0; i < table.getSizeInventory(); i++) {
             ItemStack s = table.getStackInSlot(i);
-            if (s != null && s.stackSize > 0) {
+            if (s != null && s.stackSize > 0 && !ItemFluidDropSA.isToken(s)) {
                 sendItems.add(s.copy());
             }
         }
@@ -1236,7 +1251,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         }
         for (int i = 0; i < table.getSizeInventory() && ok; i++) {
             ItemStack s = table.getStackInSlot(i);
-            ok = s == null || te instanceof IInventory && hasSlotFor((IInventory) te, face, s);
+            ok = s == null || ItemFluidDropSA.isToken(s) || te instanceof IInventory && hasSlotFor((IInventory) te, face, s);
         }
         return ok && (te instanceof IInventory || te instanceof IFluidHandler);
     }
@@ -1447,13 +1462,148 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
 
     private void changed() {
         patternsChanged = true;
+        tokensDirty = true;
         if (partDelegate != null && externalNode != null && externalNode.getGrid() != null) {
             patternsChanged = false;
-            externalNode.getGrid().postEvent(new MENetworkCraftingPatternChange(
+            IGrid g = externalNode.getGrid();
+            g.postEvent(new MENetworkCraftingPatternChange(
                     partProvider != null ? partProvider : this, externalNode));
+            refreshTokens(g, false);
         }
         markDirty();
     }
+
+    // ---- virtual tokens for fluid-only patterns (ICellContainer) ----
+
+    static final long TOKENS = 1L << 30;
+
+    private static IAEItemStack tokens() {
+        IAEItemStack t = AEApi.instance().storage().createItemStack(ItemFluidDropSA.token(1));
+        t.setStackSize(TOKENS);
+        return t;
+    }
+
+    /** True when at least one stored pattern has fluid inputs only (no item inputs) and needs AE2's virtual token. */
+    public boolean hasFluidOnlyPatterns() {
+        for (int i = 0; i < PATTERN_SLOTS; i++) {
+            ItemStack p = patterns[i];
+            if (p == null) {
+                continue;
+            }
+            FluidPatternData d = FluidPatternData.read(p);
+            if (d != null && d.inputs.isEmpty() && !d.fluids.isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void refreshTokens(IGrid g, boolean checkStock) {
+        if (g == null) {
+            return;
+        }
+        boolean has = online() && hasFluidOnlyPatterns();
+        if (has != wasFluidOnly || (tokensDirty && has)) {
+            wasFluidOnly = has;
+            tokensDirty = false;
+            g.postEvent(new MENetworkCellArrayUpdate());
+            return;
+        }
+        tokensDirty = false;
+        if (checkStock && has && ModSAAE.drop != null) {
+            IStorageGrid sg = (IStorageGrid) g.getCache(IStorageGrid.class);
+            IMEMonitor<IAEItemStack> items = sg == null ? null : sg.getItemInventory();
+            if (items != null) {
+                IAEItemStack cached = items.getStorageList().findPrecise(tokens());
+                if (cached == null || cached.getStackSize() < TOKENS / 2) {
+                    g.postEvent(new MENetworkCellArrayUpdate());
+                }
+            }
+        }
+    }
+
+    @Override
+    @SuppressWarnings("rawtypes")
+    public List<IMEInventoryHandler> getCellArray(StorageChannel channel) {
+        List<IMEInventoryHandler> l = new ArrayList<IMEInventoryHandler>();
+        if (channel == StorageChannel.ITEMS) {
+            l.add(tokenHandler);
+        }
+        return l;
+    }
+
+    @Override
+    public int getPriority() {
+        return Integer.MAX_VALUE - 2;
+    }
+
+    @Override
+    public void blinkCell(int slot) {
+    }
+
+    @Override
+    @SuppressWarnings("rawtypes")
+    public void saveChanges(IMEInventory inv) {
+    }
+
+    private final IMEInventoryHandler<IAEItemStack> tokenHandler = new IMEInventoryHandler<IAEItemStack>() {
+        @Override
+        public IAEItemStack injectItems(IAEItemStack in, Actionable mode, BaseActionSource src) {
+            if (in != null && ItemFluidDropSA.isToken(in.getItemStack())) {
+                return null;
+            }
+            return in;
+        }
+
+        @Override
+        public IAEItemStack extractItems(IAEItemStack request, Actionable mode, BaseActionSource src) {
+            return request != null && online() && hasFluidOnlyPatterns()
+                    && ItemFluidDropSA.isToken(request.getItemStack()) ? request.copy() : null;
+        }
+
+        @Override
+        public IItemList<IAEItemStack> getAvailableItems(IItemList<IAEItemStack> out) {
+            if (online() && hasFluidOnlyPatterns() && ModSAAE.drop != null) {
+                out.add(tokens());
+            }
+            return out;
+        }
+
+        @Override
+        public StorageChannel getChannel() {
+            return StorageChannel.ITEMS;
+        }
+
+        @Override
+        public AccessRestriction getAccess() {
+            return AccessRestriction.READ_WRITE;
+        }
+
+        @Override
+        public boolean isPrioritized(IAEItemStack s) {
+            return canAccept(s);
+        }
+
+        @Override
+        public boolean canAccept(IAEItemStack s) {
+            return s != null && ItemFluidDropSA.isToken(s.getItemStack());
+        }
+
+        @Override
+        public int getPriority() {
+            return Integer.MAX_VALUE - 2;
+        }
+
+        @Override
+        public int getSlot() {
+            return 0;
+        }
+
+        @Override
+        public boolean validForPass(int pass) {
+            return true;
+        }
+    };
 
     @Override
     public String getInventoryName() {

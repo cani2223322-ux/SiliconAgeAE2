@@ -720,6 +720,32 @@ public final class SelfTestSAAE {
         }
         check(copperVars.size() >= 2 && hasAltCopper,
                 "Gateway material variants expand OreDictionary equivalents (e.g. foreign mod ingotCopper, count=" + copperVars.size() + ")");
+
+        // Fluid-only pattern (e.g. CVD Chamber: Trichlorosilane + Hydrogen -> Electronic Silicon)
+        List<com.sc.machine.MachineRecipe> cvdRecipes = com.saae.pattern.CoreRecipesSA.recipes(com.sc.machine.MachineType.CVD_CHAMBER);
+        FluidPatternData cvdData = null;
+        for (com.sc.machine.MachineRecipe r : cvdRecipes) {
+            FluidPatternData cand = com.saae.pattern.CoreRecipesSA.pattern(r, 1);
+            if (cand != null && cand.inputs.isEmpty() && !cand.fluids.isEmpty()) {
+                cvdData = cand;
+                break;
+            }
+        }
+        ItemStack cvdPat = new ItemStack(ModSAAE.fluidPattern, 1);
+        if (cvdData != null) {
+            cvdData.write(cvdPat);
+        }
+        FluidPatternDetails cvdDet = cvdData == null ? null : new FluidPatternDetails(cvdPat, cvdData);
+        TilePatternInterfaceSA piCheck = new TilePatternInterfaceSA();
+        boolean beforeFluidOnly = piCheck.hasFluidOnlyPatterns();
+        if (cvdData != null) {
+            piCheck.setInventorySlotContents(0, cvdPat);
+        }
+        boolean afterFluidOnly = piCheck.hasFluidOnlyPatterns();
+        check(cvdDet != null && cvdDet.getInputs().length == 1
+                        && com.saae.item.ItemFluidDropSA.isToken(cvdDet.getInputs()[0].getItemStack())
+                        && cvdDet.fluids().size() >= 2 && !beforeFluidOnly && afterFluidOnly,
+                "Fluid-only pattern (CVD Chamber) attaches 1 virtual order token for AE2 and enables interface token storage");
     }
 
     private static void insertion() {

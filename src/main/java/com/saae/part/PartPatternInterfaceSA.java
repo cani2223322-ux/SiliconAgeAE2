@@ -23,6 +23,7 @@ import appeng.api.networking.crafting.ICraftingProvider;
 import appeng.api.networking.crafting.ICraftingProviderHelper;
 import appeng.api.networking.energy.IEnergyGrid;
 import appeng.api.networking.events.MENetworkBootingStatusChange;
+import appeng.api.networking.events.MENetworkCellArrayUpdate;
 import appeng.api.networking.events.MENetworkChannelsChanged;
 import appeng.api.networking.events.MENetworkCraftingPatternChange;
 import appeng.api.networking.events.MENetworkEventSubscribe;
@@ -37,6 +38,10 @@ import appeng.api.parts.IPartCollisionHelper;
 import appeng.api.parts.IPartHost;
 import appeng.api.parts.IPartRenderHelper;
 import appeng.api.parts.PartItemStack;
+import appeng.api.storage.ICellContainer;
+import appeng.api.storage.IMEInventory;
+import appeng.api.storage.IMEInventoryHandler;
+import appeng.api.storage.StorageChannel;
 import appeng.api.util.AECableType;
 import appeng.api.util.AEColor;
 import appeng.api.util.DimensionalCoord;
@@ -66,7 +71,7 @@ import net.minecraftforge.common.util.ForgeDirection;
  * to an embedded TilePatternInterfaceSA locked strictly to this part's facing side.
  */
 public class PartPatternInterfaceSA
-        implements IPart, IGridBlock, IGridHost, IActionHost, ICraftingProvider, IGridTickable, IPowerChannelState {
+        implements IPart, IGridBlock, IGridHost, IActionHost, ICraftingProvider, ICellContainer, IGridTickable, IPowerChannelState {
 
     @SideOnly(Side.CLIENT)
     private static IIcon iconFront, iconFrontOff, iconSide, iconBack;
@@ -147,6 +152,9 @@ public class PartPatternInterfaceSA
             }
             if (a && node != null && node.getGrid() != null) {
                 node.getGrid().postEvent(new MENetworkCraftingPatternChange(this, node));
+                if (logic.hasFluidOnlyPatterns()) {
+                    node.getGrid().postEvent(new MENetworkCellArrayUpdate());
+                }
             }
         }
     }
@@ -183,6 +191,29 @@ public class PartPatternInterfaceSA
     @Override
     public boolean isBusy() {
         return logic.isBusy();
+    }
+
+    // ---------- ICellContainer ----------
+
+    @Override
+    @SuppressWarnings("rawtypes")
+    public List<IMEInventoryHandler> getCellArray(StorageChannel channel) {
+        syncLogic();
+        return logic.getCellArray(channel);
+    }
+
+    @Override
+    public int getPriority() {
+        return logic.getPriority();
+    }
+
+    @Override
+    public void blinkCell(int slot) {
+    }
+
+    @Override
+    @SuppressWarnings("rawtypes")
+    public void saveChanges(IMEInventory inv) {
     }
 
     // ---------- IGridTickable ----------

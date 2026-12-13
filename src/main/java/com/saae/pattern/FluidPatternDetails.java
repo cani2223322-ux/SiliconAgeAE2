@@ -3,6 +3,9 @@ package com.saae.pattern;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.saae.init.ModSAAE;
+import com.saae.item.ItemFluidDropSA;
+
 import appeng.api.AEApi;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
@@ -28,7 +31,16 @@ public final class FluidPatternDetails implements ICraftingPatternDetails {
         this.pattern = pattern.copy();
         this.pattern.stackSize = 1;
         this.data = data;
-        this.inputs = toAE(data.inputs);
+        IAEItemStack[] ins = toAE(data.inputs);
+        // AE2's CraftingCPUCluster.executeCrafting skips pushPattern() completely when inputs[] is empty
+        // (its local `found` flag stays false). Attach one virtual order token for fluid-only patterns.
+        if (ins.length == 0 && !data.fluids.isEmpty() && ModSAAE.drop != null) {
+            IAEItemStack tok = AEApi.instance().storage().createItemStack(ItemFluidDropSA.token(1));
+            if (tok != null) {
+                ins = new IAEItemStack[]{tok};
+            }
+        }
+        this.inputs = ins;
         this.outputs = toAE(data.outputs);
     }
 
