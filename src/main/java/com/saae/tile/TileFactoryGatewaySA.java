@@ -12,7 +12,9 @@ import com.saae.item.ItemFluidDropSA;
 import com.saae.pattern.FluidPatternData;
 import com.saae.pattern.FluidPatternDetails;
 import com.sc.tileentity.FactoryLinkSC;
+import com.sc.tileentity.FactoryMEJobsSC;
 import com.sc.tileentity.FactoryMeSC;
+import com.sc.tileentity.TileEntityFactoryElecSC;
 import com.sc.tileentity.TileEntityFactorySC;
 import com.sc.tileentity.TileEntityFactoryAdvSC;
 
@@ -107,7 +109,19 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     boolean tokensAvailable() { return plant != null && !grouped; }
     protected boolean patternsChanged = true;
     private long previousMissingMachines;
+    private long previousOfferMask = -1L;
     private String plantKey = "";
+
+    /** Sputter target variant chosen by the player for electronics plants: 0=Cu, 1=Al, 2=W. */
+    public int sputterTarget;
+    private static final int TOOL_CRAFT_AGAIN = 100;
+    private java.util.concurrent.Future<appeng.api.networking.crafting.ICraftingJob> toolJob;
+    private ItemStack toolAsked;
+    private long toolAskedAt = -TOOL_CRAFT_AGAIN;
+    private long toolSubmittedAt = -100;
+    private boolean toolFailed;
+    private int toolCraftingMask;
+    private int cachedToolMeMask;
 
     /** Pending result and requested stock: pieces for items, mB and buckets respectively for fluids. */
     final int[] order = new int[LINES_MAX], keep = new int[LINES_MAX];
@@ -274,7 +288,297 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         return (state & 255) == TileEntityFactoryAdvSC.L_NO_MACHINE ? state >>> 8 : -1;
     }
 
+    public boolean isElectronicsPlant() {
+        return plant instanceof TileEntityFactoryElecSC;
+    }
+
+    public void cycleSputterTarget() {
+        sputterTarget = (sputterTarget + 1) % 3;
+        if (node != null && node.getGrid() != null) {
+            IGrid g = node.getGrid();
+            refreshToolMeMask(g, (IStorageGrid) g.getCache(IStorageGrid.class));
+        } else {
+            cachedToolMeMask = 0;
+        }
+        patternsChanged = true;
+        markDirty();
+    }
+
+    private void refreshToolMeMask(IGrid g, IStorageGrid sg) {
+        if (!(plant instanceof TileEntityFactoryElecSC) || !feed || g == null || sg == null) {
+            cachedToolMeMask = 0;
+            return;
+        }
+        int mask = 0;
+        for (int col = 0; col < 7; col++) {
+            ItemStack sample = TileEntityFactoryElecSC.meToolSample(col, sputterTarget);
+            if (toolAvailableInME(g, sg, sample)) {
+                mask |= 1 << col;
+            }
+        }
+        cachedToolMeMask = mask;
+    }
+
+    public int toolCraftingForLine(int line) {
+        if (!(plant instanceof TileEntityFactoryElecSC) || toolCraftingMask == 0) {
+            return 0;
+        }
+        int mask = ((TileEntityFactoryElecSC) plant).meToolMask(line) & toolCraftingMask;
+        if (mask == 0) {
+            return 0;
+        }
+        for (int c = 0; c < 7; c++) {
+            if ((mask & (1 << c)) != 0) {
+                return c + 1;
+            }
+        }
+        return 0;
+    }
+
+    public int displayOrder(int line) {
+        if (line < 0 || line >= LINES_MAX) {
+            return 0;
+        }
+        if (!grouped) {
+            return order[line];
+        }
+        if (plant instanceof TileEntityFactoryAdvSC) {
+            FactoryMEJobsSC j = FactoryMEJobsSC.of((TileEntityFactoryAdvSC) plant);
+            return Math.max(0, j.target(line) - j.delivered(line));
+        }
+        if (plant instanceof TileEntityFactorySC) {
+            try {
+                FactoryMEJobsSC j = FactoryMEJobsSC.of((TileEntityFactorySC) plant);
+                if (j != null) {
+                    return Math.max(0, j.target(line) - j.delivered(line));
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return 0;
+    }
+
+    public int lineLackForUi(int line) {
+        if (plant instanceof TileEntityFactoryElecSC) {
+            try {
+                FactoryMEJobsSC j = FactoryMEJobsSC.of((TileEntityFactorySC) plant);
+                return j == null ? -1 : j.lack(line);
+            } catch (Throwable ignored) {
+            }
+        }
+        return -1;
+    }
+
+    public boolean canOfferLine(int line) {
+        if (plant == null || !online() || line < 0 || line >= lines()) {
+            return false;
+        }
+        if (plant instanceof TileEntityFactoryElecSC) {
+            if (!((TileEntityFactoryElecSC) plant).meWorking()) {
+                return false;
+            }
+        } else if (plant instanceof TileEntityFactorySC) {
+            TileEntityFactorySC sc = (TileEntityFactorySC) plant;
+            if (sc.off() || (sc.getWorldObj() != null && !sc.formed())) {
+                return false;
+            }
+        }
+        if (lineLacks(line) >= 0) {
+            return false;
+        }
+        if (plant instanceof TileEntityFactorySC && !(plant instanceof TileEntityFactoryAdvSC)) {
+            try {
+                FactoryMEJobsSC j = FactoryMEJobsSC.of((TileEntityFactorySC) plant);
+                if (j != null && j.missingMachine(line) >= 0) {
+                    return false;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (plant instanceof TileEntityFactoryElecSC) {
+            TileEntityFactoryElecSC elec = (TileEntityFactoryElecSC) plant;
+            int mask = elec.meToolMask(line);
+            for (int col = 0; col < 7; col++) {
+                if ((mask & (1 << col)) == 0) {
+                    continue;
+                }
+                if (elec.meHasTool(col, false) || elec.meHasTool(col, true)) {
+                    continue;
+                }
+                if (!feed || (cachedToolMeMask & (1 << col)) == 0) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private long offerMask() {
+        long mask = 0L;
+        int n = lines();
+        for (int l = 0; l < n; l++) {
+            if (canOfferLine(l)) {
+                mask |= 1L << l;
+            }
+        }
+        return mask;
+    }
+
+    private boolean toolAvailableInME(IGrid g, IStorageGrid sg, ItemStack sample) {
+        if (sample == null || g == null || sg == null) {
+            return false;
+        }
+        IAEItemStack req = AEApi.instance().storage().createItemStack(sample);
+        if (req == null) {
+            return false;
+        }
+        req.setStackSize(1);
+        IAEItemStack stored = sg.getItemInventory().getStorageList().findPrecise(req);
+        if (stored != null && stored.getStackSize() > 0) {
+            return true;
+        }
+        appeng.api.networking.crafting.ICraftingGrid cg =
+                (appeng.api.networking.crafting.ICraftingGrid) g.getCache(appeng.api.networking.crafting.ICraftingGrid.class);
+        if (cg == null) {
+            return false;
+        }
+        return cg.isRequesting(req) || !cg.getCraftingFor(req, null, 0, worldObj).isEmpty();
+    }
+
+    private void pollToolJob(IGrid g) {
+        if (toolJob == null || !toolJob.isDone()) {
+            return;
+        }
+        try {
+            appeng.api.networking.crafting.ICraftingJob job = toolJob.get();
+            if (job != null && !job.isSimulation()) {
+                appeng.api.networking.crafting.ICraftingGrid cg =
+                        (appeng.api.networking.crafting.ICraftingGrid) g.getCache(appeng.api.networking.crafting.ICraftingGrid.class);
+                if (cg != null) {
+                    cg.submitJob(job, null, null, false, new MachineSource(this));
+                    toolSubmittedAt = worldObj.getTotalWorldTime();
+                    toolFailed = false;
+                }
+            } else {
+                toolAskedAt = worldObj.getTotalWorldTime();
+                toolFailed = true;
+            }
+        } catch (Exception e) {
+            toolAskedAt = worldObj.getTotalWorldTime();
+            toolFailed = true;
+        }
+        toolJob = null;
+    }
+
+    private boolean askToolCraft(IGrid g, ItemStack sample, MachineSource src) {
+        if (sample == null || g == null) {
+            return false;
+        }
+        appeng.api.networking.crafting.ICraftingGrid cg =
+                (appeng.api.networking.crafting.ICraftingGrid) g.getCache(appeng.api.networking.crafting.ICraftingGrid.class);
+        if (cg == null) {
+            return false;
+        }
+        IAEItemStack req = AEApi.instance().storage().createItemStack(sample);
+        if (req == null) {
+            return false;
+        }
+        req.setStackSize(1);
+        boolean same = toolAsked != null && toolAsked.isItemEqual(sample);
+        if (cg.isRequesting(req) || same && (toolJob != null || worldObj.getTotalWorldTime() - toolSubmittedAt < 40)) {
+            return true;
+        }
+        if (same && toolFailed && worldObj.getTotalWorldTime() - toolAskedAt < TOOL_CRAFT_AGAIN) {
+            return false;
+        }
+        if (toolJob != null || cg.getCraftingFor(req, null, 0, worldObj).isEmpty()) {
+            return false;
+        }
+        toolAsked = sample.copy();
+        toolAskedAt = worldObj.getTotalWorldTime();
+        toolFailed = false;
+        toolJob = cg.beginCraftingJob(worldObj, g, src, req, new appeng.api.networking.crafting.ICraftingCallback() {
+            @Override
+            public void calculationComplete(appeng.api.networking.crafting.ICraftingJob job) {
+            }
+        });
+        return true;
+    }
+
+    /** Keeps active and spare tool slots stocked (from ME or AE2 autocrafting) for active/ordered lines of electronics plants. */
+    private void maintainElectronicsTools(IGrid g, IStorageGrid sg) {
+        if (!(plant instanceof TileEntityFactoryElecSC) || g == null || sg == null) {
+            toolCraftingMask = 0;
+            return;
+        }
+        pollToolJob(g);
+        if (!feed) {
+            toolCraftingMask = 0;
+            return;
+        }
+        TileEntityFactoryElecSC elec = (TileEntityFactoryElecSC) plant;
+        int neededCols = 0;
+        int n = lines();
+        for (int l = 0; l < n; l++) {
+            boolean active = (!grouped && (order[l] > 0 || keep[l] > 0)) || plant.meLineOn(l) || displayOrder(l) > 0;
+            if (active) {
+                neededCols |= elec.meToolMask(l);
+            }
+        }
+        if (neededCols == 0) {
+            toolCraftingMask = 0;
+            return;
+        }
+        IMEMonitor<IAEItemStack> items = sg.getItemInventory();
+        MachineSource src = new MachineSource(this);
+        int craftingMask = 0;
+        // Pass 0: fill active tool slots first; Pass 1: fill spare tool slots.
+        for (int pass = 0; pass < 2; pass++) {
+            boolean spare = pass == 1;
+            for (int col = 0; col < 7; col++) {
+                if ((neededCols & (1 << col)) == 0 || elec.meHasTool(col, spare)) {
+                    continue;
+                }
+                ItemStack sample = TileEntityFactoryElecSC.meToolSample(col, sputterTarget);
+                if (sample == null) {
+                    continue;
+                }
+                IAEItemStack req = AEApi.instance().storage().createItemStack(sample).setStackSize(1);
+                IAEItemStack got = items.extractItems(req, Actionable.MODULATE, src);
+                if (got != null && got.getStackSize() > 0) {
+                    ItemStack toPlant = got.getItemStack();
+                    toPlant.stackSize = (int) got.getStackSize();
+                    if (!elec.meInsertTool(col, spare, toPlant) || toPlant.stackSize > 0) {
+                        if (toPlant.stackSize > 0) {
+                            putItems(items, toPlant, toPlant.stackSize, src);
+                        }
+                    } else if (toolAsked != null && toolAsked.isItemEqual(sample)) {
+                        toolAsked = null;
+                        toolSubmittedAt = -100;
+                        toolFailed = false;
+                    }
+                    continue;
+                }
+                if (askToolCraft(g, sample, src)) {
+                    craftingMask |= 1 << col;
+                }
+            }
+        }
+        toolCraftingMask = craftingMask;
+    }
+
     public int lineState(int line) {
+        if (plant instanceof TileEntityFactoryElecSC) {
+            int tc = toolCraftingForLine(line);
+            if (tc > 0) {
+                return 200 + tc;
+            }
+            int lack = lineLackForUi(line);
+            if (lack >= 0) {
+                return 100 + lack;
+            }
+            return 0;
+        }
         return plant instanceof TileEntityFactoryAdvSC
                 ? ((TileEntityFactoryAdvSC) plant).info(line + 1, TileEntityFactoryAdvSC.INFO_STATE) & 255 : 0;
     }
@@ -426,10 +730,22 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             markDirty();
         }
         IGrid g = node.getGrid();
+        if (g != null && online()) {
+            refreshToolMeMask(g, (IStorageGrid) g.getCache(IStorageGrid.class));
+        } else {
+            cachedToolMeMask = 0;
+        }
         long missing = missingMachineMask();
         if (missing != previousMissingMachines) {
             previousMissingMachines = missing;
             patternsChanged = true;
+        }
+        if (!grouped && plant != null && online()) {
+            long offer = offerMask();
+            if (offer != previousOfferMask) {
+                previousOfferMask = offer;
+                patternsChanged = true;
+            }
         }
         if (patternsChanged && g != null) {
             patternsChanged = false;
@@ -444,7 +760,18 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             return;
         }
         IStorageGrid sg = (IStorageGrid) g.getCache(IStorageGrid.class);
+        maintainElectronicsTools(g, sg);
         if (grouped) {
+            if (itemLines()) {
+                for (int l = 0; l < lines(); l++) {
+                    ItemStack prod = lineItem(l);
+                    if (prod != null) {
+                        IAEItemStack st = sg.getItemInventory().getStorageList()
+                                .findPrecise(AEApi.instance().storage().createItemStack(prod));
+                        meHas[l] = st == null ? 0 : (int) Math.min(Integer.MAX_VALUE, st.getStackSize());
+                    }
+                }
+            }
             // Local ore selection remains independent. Assigned metal lots get their supplies from the group.
             if (plant instanceof TileEntityFactoryAdvSC && (byproducts || hasOreList())) {
                 exportItems((TileEntityFactorySC) plant, sg.getItemInventory(), new MachineSource(this), true);
@@ -917,7 +1244,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             return;
         }
         for (int l = 0; l < lines(); l++) {
-            if (lineLacks(l) >= 0) {
+            if (!canOfferLine(l)) {
                 continue;
             }
             ItemStack item = lineItem(l);
@@ -942,7 +1269,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         boolean item = data.isFactoryItem();
         int l = item && data.outputs.size() == 1 ? itemLineOf(data.outputs.get(0)) : lineOf(data.factoryFluid());
         int amount = item ? 1 : BUCKET;
-        if (l < 0 || lineLacks(l) >= 0 || order[l] > (item ? MAX_ITEM_ORDER : MAX_ORDER) - amount) {
+        if (l < 0 || !canOfferLine(l) || order[l] > (item ? MAX_ITEM_ORDER : MAX_ORDER) - amount) {
             return false;
         }
         order[l] += amount;
@@ -1203,6 +1530,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         feed = !t.getBoolean("NoFeed");
         feedOre = t.getBoolean("FeedOre");
         byproducts = t.getBoolean("Byproducts");
+        sputterTarget = Math.max(0, Math.min(2, t.getInteger("SputterTarget")));
         saved = t.hasKey("Saved") ? t.getLong("Saved") : -1;
         forced = t.getLong("Forced");
         plantKey = t.getString("Plant");
@@ -1238,6 +1566,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         t.setBoolean("NoFeed", !feed);
         t.setBoolean("FeedOre", feedOre);
         t.setBoolean("Byproducts", byproducts);
+        t.setInteger("SputterTarget", sputterTarget);
         if (saved >= 0) {
             t.setLong("Saved", saved);
         }

@@ -823,12 +823,31 @@ public class GuiMultiControllerSA extends GuiContainer {
             int pg = Math.min(n.getInteger("productPage"), (length - 1) / 4);
             for (int r = 0; r < 4 && pg * 4 + r < length; r++) {
                 int l = start + pg * 4 + r, y = 125 + r * 29, missing = row.getInteger("missing" + l), state = row.getInteger("state" + l);
+                int lack = row.hasKey("lack" + l) ? row.getInteger("lack" + l) : -1;
+                int tcraft = row.getInteger("tcraft" + l);
                 drawRect(335, y, 625, y + 1, EDGE);
                 productIcon(l, 339, y + 6);
                 label(container.tile.productName(l), 358, y + 9, 117, WHITE);
-                String reason = missing >= 0 ? LangSAAE.tr("sc.gui.factory.line.state.nomachine",
-                        LangSAAE.tr(row.hasKey("machine" + l) ? row.getString("machine" + l) + ".name" : "sc.gui.factory.line.kinds." + missing)) : tr("state" + state);
-                label(reason, 481, y + 9, 140, missing >= 0 ? MUTED : state == 13 ? GREEN : state >= 3 && state <= 12 ? GOLD : MUTED);
+                String reason;
+                int color;
+                if (missing >= 0) {
+                    reason = LangSAAE.tr("sc.gui.factory.line.state.nomachine",
+                            LangSAAE.tr(row.hasKey("machine" + l) ? row.getString("machine" + l) + ".name" : "sc.gui.factory.line.kinds." + missing));
+                    color = MUTED;
+                } else if (state == 3 || state == 4 || state == 5) {
+                    reason = tr("state" + state);
+                    color = state == 4 ? RED : GOLD;
+                } else if (tcraft > 0) {
+                    reason = LangSAAE.tr("saae.multi.toolcraft", LangSAAE.tr("sc.gui.factory.elec.tool." + (tcraft - 1)));
+                    color = CYAN;
+                } else if (lack >= 0) {
+                    reason = LangSAAE.tr("sc.gui.factory.chips.state.lacks", LangSAAE.tr("sc.gui.factory.chips.of." + lack));
+                    color = GOLD;
+                } else {
+                    reason = tr("state" + state);
+                    color = state == 13 ? GREEN : state >= 3 && state <= 12 ? GOLD : MUTED;
+                }
+                label(reason, 481, y + 9, 140, color);
             }
             pager(pg, (length + 3) / 4, 548, 249, 35, 36);
         } else {

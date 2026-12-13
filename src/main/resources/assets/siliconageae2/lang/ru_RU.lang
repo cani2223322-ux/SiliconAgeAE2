@@ -431,3 +431,8 @@ saae.mtool.tr.down=пониж.
 
 saae.enc.ore.variant=OreDict [%s/%s]: %s
 saae.enc.ore.hint=ЛКМ/ПКМ — сменить мод (СКМ — сброс; запоминается для всех рецептов)
+saae.gw.target.0=Мишень: Медь
+saae.gw.target.1=Мишень: Алюминий
+saae.gw.target.2=Мишень: Вольфрам
+saae.gw.target.tip=Какую мишень напыления подвозить и заказывать автокрафтом для завода электроники. Нажатие: Медь -> Алюминий -> Вольфрам.
+saae.multi.toolcraft=Крафт: %s

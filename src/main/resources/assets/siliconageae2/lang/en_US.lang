@@ -431,3 +431,8 @@ saae.mtool.tr.down=step-down
 
 saae.enc.ore.variant=OreDict [%s/%s]: %s
 saae.enc.ore.hint=LMB/RMB — switch mod (MMB — reset; saved for all recipes)
+saae.gw.target.0=Target: Copper
+saae.gw.target.1=Target: Aluminium
+saae.gw.target.2=Target: Tungsten
+saae.gw.target.tip=Which sputter target the gateway supplies and autocrafts for the electronics plant. Click: Copper -> Aluminium -> Tungsten.
+saae.multi.toolcraft=Crafting: %s

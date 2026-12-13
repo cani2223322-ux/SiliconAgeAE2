@@ -228,7 +228,7 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
             TileFactoryGatewaySA t = reachable(m);
             if (t != null && !m.detach)
                 for (int l = 0; l < LINES; l++)
-                    if (l >= m.offset && l < m.offset+m.lines && jobs(t).missingMachine(l-m.offset)<0) result |= 1 << l;
+                    if (l >= m.offset && l < m.offset+m.lines && t.canOfferLine(l-m.offset)) result |= 1 << l;
         }
         return result;
     }
@@ -487,14 +487,16 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
                 if (m.detach || m.lots[l] != null || l<m.offset || l>=m.offset+m.lines)
                     continue;
                 TileFactoryGatewaySA t = reachable(m);
-                if (t == null || jobs(t).missingMachine(l-m.offset) >= 0)
+                int local = l - m.offset;
+                if (t == null || !t.canOfferLine(local))
                     continue;
-                int state = jobs(t).state(l-m.offset);
-                boolean waiting = state >= TileEntityFactoryAdvSC.L_STOPPED && state <= TileEntityFactoryAdvSC.L_LYE;
+                int state = jobs(t).state(local);
+                int lack = jobs(t).lack(local);
+                boolean waiting = (state >= TileEntityFactoryAdvSC.L_STOPPED && state <= TileEntityFactoryAdvSC.L_LYE) || lack >= 0;
                 if (waiting != (pass == 1))
                     continue;
                 Lot lot = new Lot(FactoryGroupsSA.id(), Math.min(10*unit(l), needed), cpu);
-                if (jobs(t).begin(m.key, l-m.offset, lot.id, lot.goal)) {
+                if (jobs(t).begin(m.key, local, lot.id, lot.goal)) {
                     m.lots[l] = lot;
                     needed -= lot.goal;
                     g.cursor = (index + 1) % count;
@@ -527,7 +529,7 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
         for (Member m : g.members) {
             TileFactoryGatewaySA t = reachable(m);
             for (int l = 0; l < LINES; l++)
-                if (t != null && !m.detach && l>=m.offset && l<m.offset+m.lines && jobs(t).missingMachine(l-m.offset) < 0)
+                if (t != null && !m.detach && l>=m.offset && l<m.offset+m.lines && t.canOfferLine(l-m.offset))
                     available[l]++;
         }
         for (int l = 0; l < LINES; l++) assigned[l] = g.assigned(l, true) + g.assigned(l, false);
@@ -640,6 +642,8 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
                 int missing=t==null ? -1 : jobs(t).missingMachine(iLine);
                 row.setInteger("missing"+l,missing);
                 row.setInteger("state"+l,t==null ? -1 : jobs(t).state(iLine));
+                row.setInteger("lack"+l,t==null ? -1 : jobs(t).lack(iLine));
+                row.setInteger("tcraft"+l,t==null ? 0 : t.toolCraftingForLine(iLine));
                 if (missing>=0 && m.offset!=0) {
                     com.sc.machine.MachineType type=((TileEntityFactorySC)t.plant()).kind(missing);
                     row.setString("machine"+l,new ItemStack(com.sc.block.BlockMachineSC.blockFor(type),1,

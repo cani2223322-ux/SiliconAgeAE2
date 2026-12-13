@@ -55,6 +55,7 @@ public final class SelfTestSAAE {
             customEncoder();
             meSmartCable();
             meMultitool();
+            electronicsTools();
         } catch (Throwable t) {
             failed++;
             System.out.println("[SAAE-TEST] FAIL crashed: " + t);
@@ -639,6 +640,59 @@ public final class SelfTestSAAE {
             }
         }
         check(foundRecipe, "ME Quantum Multitool mixed AE2+SiliconAge crafting recipe is registered");
+    }
+
+    private static void electronicsTools() throws Exception {
+        com.sc.tileentity.TileEntityFactoryElecSC basic = new com.sc.tileentity.TileEntityFactoryElecSC();
+        com.sc.tileentity.TileEntityFactoryElecAdvSC adv = new com.sc.tileentity.TileEntityFactoryElecAdvSC();
+        check(basic.meToolMask(0) == 0x0F
+                        && adv.meToolMask(0) == 0x0F
+                        && adv.meToolMask(1) == (0x0F | (1 << 4))
+                        && adv.meToolMask(2) == (0x0F | (1 << 5))
+                        && adv.meToolMask(3) == (0x0F | (1 << 6))
+                        && adv.meToolMask(4) == 0x0F
+                        && adv.meToolMask(5) == (1 << 6),
+                "Electronics plant tool masks match line requirements (base + adv lines 0..5)");
+        ItemStack tCu = com.sc.tileentity.TileEntityFactoryElecSC.meToolSample(2, 0);
+        ItemStack tAl = com.sc.tileentity.TileEntityFactoryElecSC.meToolSample(2, 1);
+        ItemStack tW = com.sc.tileentity.TileEntityFactoryElecSC.meToolSample(2, 2);
+        boolean allSamples = tCu != null && tAl != null && tW != null
+                && !tCu.isItemEqual(tAl) && !tAl.isItemEqual(tW) && !tCu.isItemEqual(tW);
+        for (int col = 0; col < 7; col++) {
+            allSamples &= com.sc.tileentity.TileEntityFactoryElecSC.meToolSample(col, 0) != null;
+        }
+        check(allSamples, "Electronics tool samples exist for columns 0..6 and all 3 sputter targets are distinct");
+
+        ItemStack wire = com.sc.tileentity.TileEntityFactoryElecSC.meToolSample(0, 0);
+        ItemStack wire2 = wire.copy();
+        ItemStack wire3 = wire.copy();
+        boolean emptyBefore = !adv.meHasTool(0, false) && !adv.meHasTool(0, true);
+        boolean insActive = adv.meInsertTool(0, false, wire) && wire.stackSize == 0;
+        boolean rejectBusyActive = !adv.meInsertTool(0, false, wire2) && wire2.stackSize == 1;
+        boolean hasActiveOnly = adv.meHasTool(0, false) && !adv.meHasTool(0, true);
+        boolean insSpare = adv.meInsertTool(0, true, wire2) && wire2.stackSize == 0;
+        boolean rejectBusySpare = !adv.meInsertTool(0, true, wire3) && wire3.stackSize == 1;
+        boolean hasBoth = adv.meHasTool(0, false) && adv.meHasTool(0, true);
+        check(emptyBefore && insActive && rejectBusyActive && hasActiveOnly && insSpare && rejectBusySpare && hasBoth,
+                "Electronics plant meHasTool/meInsertTool fills both active and spare slots without overwriting");
+
+        com.saae.tile.TileFactoryGatewaySA gw = new com.saae.tile.TileFactoryGatewaySA();
+        java.lang.reflect.Field plantField = com.saae.tile.TileFactoryGatewaySA.class.getDeclaredField("plant");
+        plantField.setAccessible(true);
+        plantField.set(gw, adv);
+        gw.cycleSputterTarget();
+        gw.cycleSputterTarget();
+        net.minecraft.nbt.NBTTagCompound tag = new net.minecraft.nbt.NBTTagCompound();
+        gw.writeToNBT(tag);
+        com.saae.tile.TileFactoryGatewaySA gw2 = new com.saae.tile.TileFactoryGatewaySA();
+        gw2.readFromNBT(tag);
+        int savedTarget = gw2.sputterTarget;
+        gw2.cycleSputterTarget();
+        net.minecraft.entity.player.InventoryPlayer inv = new net.minecraft.entity.player.InventoryPlayer(null);
+        com.saae.gui.ContainerFactoryGatewaySA cont = new com.saae.gui.ContainerFactoryGatewaySA(inv, gw, false);
+        boolean clicked = cont.enchantItem(null, com.saae.gui.ContainerFactoryGatewaySA.BTN_TARGET);
+        check(savedTarget == 2 && gw2.sputterTarget == 0 && clicked && gw.sputterTarget == 0 && !gw.canOfferLine(2),
+                "Gateway sputterTarget persists in NBT, cycles via BTN_TARGET, and blocks offline/unready electronics lines");
     }
 
     private static void insertion() {

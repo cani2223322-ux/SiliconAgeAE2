@@ -37,7 +37,7 @@ public class GuiFactoryGatewaySA extends GuiContainer {
     static final int BTN_ADD = 1000;  // client only: opens the drop-down
 
     private final ContainerFactoryGatewaySA c;
-    private GuiButton orePage, oreLine;
+    private GuiButton orePage, oreLine, targetBtn;
     private boolean editingOres;
 
     private boolean showOres() {
@@ -77,6 +77,9 @@ public class GuiFactoryGatewaySA extends GuiContainer {
         orePage = new GuiButton(1001, guiLeft + 110, guiTop + 2, 91, 15, "");
         orePage.visible = false;
         buttonList.add(orePage);
+        targetBtn = new GuiButton(ContainerFactoryGatewaySA.BTN_TARGET, guiLeft + 204, guiTop + 2, 128, 15, "");
+        targetBtn.visible = false;
+        buttonList.add(targetBtn);
     }
 
     @Override
@@ -89,6 +92,8 @@ public class GuiFactoryGatewaySA extends GuiContainer {
         }
         oreLine.visible = c.hasOreLineSwitch();
         oreLine.displayString = LangSAAE.tr(c.oreLineOn() ? "saae.gw.ore.line.on" : "saae.gw.ore.line.off");
+        targetBtn.visible = c.isElectronicsPlant();
+        targetBtn.displayString = LangSAAE.tr("saae.gw.target." + c.sputterTarget());
         ((GuiButton) buttonList.get(0)).displayString = LangSAAE.tr(c.mode() == TileFactoryGatewaySA.MODE_ME_ONLY
                 ? "saae.gw.mode.me" : "saae.gw.mode.normal");
         ((GuiButton) buttonList.get(0)).visible = !showOres();
@@ -336,7 +341,14 @@ public class GuiFactoryGatewaySA extends GuiContainer {
         if (missing >= 0) {
             return LangSAAE.tr("sc.gui.factory.line.state.nomachine", LangSAAE.tr("sc.gui.factory.line.kinds." + missing));
         }
-        switch (c.line(line, ContainerFactoryGatewaySA.L_STATE)) {
+        int state = c.line(line, ContainerFactoryGatewaySA.L_STATE);
+        if (state >= 201) {
+            return LangSAAE.tr("saae.multi.toolcraft", LangSAAE.tr("sc.gui.factory.elec.tool." + (state - 201)));
+        }
+        if (state >= 100) {
+            return LangSAAE.tr("sc.gui.factory.chips.state.lacks", LangSAAE.tr("sc.gui.factory.chips.of." + (state - 100)));
+        }
+        switch (state) {
             case com.sc.tileentity.TileEntityFactoryAdvSC.L_NO_MAGNESIUM: return LangSAAE.tr("saae.gw.wait.magnesium");
             case com.sc.tileentity.TileEntityFactoryAdvSC.L_NO_COAL: return LangSAAE.tr("sc.gui.factory.line.state.nocoal");
             case com.sc.tileentity.TileEntityFactoryAdvSC.L_NO_WATER: return LangSAAE.tr("sc.gui.factory.line.state.nowater");
@@ -408,32 +420,37 @@ public class GuiFactoryGatewaySA extends GuiContainer {
             String reason = lineReason(l, missing);
             int width = C_PLANT - C_NAME - 4;
             int muted = 0x879098;
+            int state = c.line(l, ContainerFactoryGatewaySA.L_STATE);
             fontRendererObj.drawString(fontRendererObj.trimStringToWidth(name, width), hx + C_NAME, reason.isEmpty() ? y : y - 5, missing >= 0 ? muted : 0xE0E0E0);
             if (!reason.isEmpty()) {
-                fontRendererObj.drawString(fontRendererObj.trimStringToWidth(reason, width), hx + C_NAME, y + 4, missing >= 0 ? muted : 0xFFD060);
+                fontRendererObj.drawString(fontRendererObj.trimStringToWidth(reason, width), hx + C_NAME, y + 4,
+                        missing >= 0 ? muted : state >= 201 ? 0x55D8FF : 0xFFD060);
             }
             int plantMb = c.line(l, ContainerFactoryGatewaySA.L_PLANT), order = c.line(l, ContainerFactoryGatewaySA.L_ORDER),
                     me = c.line(l, ContainerFactoryGatewaySA.L_ME), keep = c.line(l, ContainerFactoryGatewaySA.L_KEEP);
             fontRendererObj.drawString(amount(plantMb), hx + C_PLANT, y, missing >= 0 ? muted : 0xB0E8FF);
             fontRendererObj.drawString(order > 0 ? amount(order) : "-", hx + C_ORDER, y, missing >= 0 ? muted : order > 0 ? 0xFFD060 : 0x707070);
             fontRendererObj.drawString(amount(me), hx + C_ME, y, missing >= 0 ? muted : keep > 0 && me < keep * (c.itemLines() ? 1 : TileFactoryGatewaySA.BUCKET) ? 0xFF8080 : 0xB0FFB0);
-            if (c.grouped()) continue;
-            button(hx + C_MINUS, y - 2, "-", mx, my);
-            String k = keep == 0 ? LangSAAE.tr("saae.gw.keep.off") : String.valueOf(keep);
-            fontRendererObj.drawString(k, hx + C_KEEP + (C_PLUS - C_KEEP - fontRendererObj.getStringWidth(k)) / 2, y, keep > 0 ? 0xFFFFFF : 0x707070);
-            button(hx + C_PLUS, y - 2, "+", mx, my);
+            if (!c.grouped()) {
+                button(hx + C_MINUS, y - 2, "-", mx, my);
+                String k = keep == 0 ? LangSAAE.tr("saae.gw.keep.off") : String.valueOf(keep);
+                fontRendererObj.drawString(k, hx + C_KEEP + (C_PLUS - C_KEEP - fontRendererObj.getStringWidth(k)) / 2, y, keep > 0 ? 0xFFFFFF : 0x707070);
+                button(hx + C_PLUS, y - 2, "+", mx, my);
+            }
             int ax = mx - guiLeft, ay = my - guiTop;
             if (ax >= LIST_X && ax < LIST_X + LIST_W && ay >= LIST_Y + r * ROW_H && ay < LIST_Y + (r + 1) * ROW_H) {
                 tip = new ArrayList<String>();
                 tip.add("§b" + name);
                 if (!reason.isEmpty()) {
-                    tip.add(reason);
+                    tip.add((state >= 201 ? "§b" : "§e") + reason);
                 }
                 tip.add(LangSAAE.tr(c.itemLines() ? "saae.gw.tip.item.plant" : "saae.gw.tip.plant", plantMb));
                 tip.add(LangSAAE.tr(c.itemLines() ? "saae.gw.tip.item.order" : "saae.gw.tip.order", order));
                 tip.add(LangSAAE.tr(c.itemLines() ? "saae.gw.tip.item.me" : "saae.gw.tip.me", me));
-                tip.add(keep > 0 ? LangSAAE.tr(c.itemLines() ? "saae.gw.tip.item.keep" : "saae.gw.tip.keep", keep) : LangSAAE.tr("saae.gw.tip.nokeep"));
-                tip.add("§8" + LangSAAE.tr(c.itemLines() ? "saae.gw.tip.item.how" : "saae.gw.tip.how"));
+                if (!c.grouped()) {
+                    tip.add(keep > 0 ? LangSAAE.tr(c.itemLines() ? "saae.gw.tip.item.keep" : "saae.gw.tip.keep", keep) : LangSAAE.tr("saae.gw.tip.nokeep"));
+                    tip.add("§8" + LangSAAE.tr(c.itemLines() ? "saae.gw.tip.item.how" : "saae.gw.tip.how"));
+                }
             }
         }
         if (c.lines() == 0) {
@@ -448,6 +465,14 @@ public class GuiFactoryGatewaySA extends GuiContainer {
                 for (Object o : fontRendererObj.listFormattedStringToWidth(LangSAAE.tr(tips[i]), 180)) {
                     tip.add("§7" + o);
                 }
+            }
+        }
+        if (tip == null && targetBtn != null && targetBtn.visible
+                && mx >= targetBtn.xPosition && mx < targetBtn.xPosition + targetBtn.width
+                && my >= targetBtn.yPosition && my < targetBtn.yPosition + targetBtn.height) {
+            tip = new ArrayList<String>();
+            for (Object o : fontRendererObj.listFormattedStringToWidth(LangSAAE.tr("saae.gw.target.tip"), 180)) {
+                tip.add("§7" + o);
             }
         }
         pendingTip = tip;                                     // drawn in drawScreen, in screen coordinates: never off the screen
