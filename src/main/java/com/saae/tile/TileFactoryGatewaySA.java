@@ -1185,6 +1185,8 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         markDirty();
     }
 
+    private static final int[] ELEC_DIES_FOR = {0, 1, 2, 4, 1, 0};
+
     /** A stack of each material and water from the network. */
     private void feed(IMEMonitor<IAEItemStack> items, IMEMonitor<IAEFluidStack> fluids, MachineSource src) {
         for (int m = 0; m < plant.meMaterials(); m++) {
@@ -1210,9 +1212,67 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
                 remaining -= feedItem(items, src, sample, need);
             }
         }
+        feedElectronicsDies(items, src);
         if (plant instanceof TileEntityFactorySC) {
             TileEntityFactorySC factory = (TileEntityFactorySC) plant;
             feedFluids(factory, itemLines() ? plant.meFeedFluids() : new Fluid[]{FluidRegistry.WATER}, fluids, src);
+        }
+    }
+
+    /**
+     * Feeds ready Dies from ME into the Improved Electronics Plant for chip orders (transistor/memory/controller/HfO2),
+     * avoiding loops: skipped whenever line 0 (Dies) is on or ordered, and never drains ME below the Dies Keep target.
+     */
+    private void feedElectronicsDies(IMEMonitor<IAEItemStack> items, MachineSource src) {
+        if (!(plant instanceof com.sc.tileentity.TileEntityFactoryElecAdvSC) || !feed || plant.meLineOn(0)) {
+            return;
+        }
+        int dieBlocked = grouped ? 0 : order[0];
+        int dieFloor = grouped ? 0 : keep[0];
+        if (grouped) {
+            FactoryGroupsSA.Group g = FactoryGroupsSA.get().forMember(gatewayId());
+            if (g == null) {
+                return;
+            }
+            dieBlocked = g.orders[TileMultiControllerSA.ELECTRONICS] + displayOrder(0);
+            dieFloor = g.keep[TileMultiControllerSA.ELECTRONICS];
+        }
+        if (dieBlocked > 0) {
+            return;
+        }
+        int wantedDies = 0;
+        for (int l = 1; l <= 4; l++) {
+            int ord = displayOrder(l);
+            if (!grouped && keep[l] > meHas[l]) {
+                ord = Math.max(ord, keep[l] - meHas[l]);
+            }
+            if (ord > 0) {
+                wantedDies += ord * ELEC_DIES_FOR[l];
+            } else if (plant.meLineOn(l)) {
+                wantedDies += 16 * ELEC_DIES_FOR[l];
+            }
+        }
+        if (wantedDies <= 0) {
+            return;
+        }
+        com.sc.tileentity.TileEntityFactoryElecAdvSC elecAdv = (com.sc.tileentity.TileEntityFactoryElecAdvSC) plant;
+        int have = elecAdv.stock(com.sc.tileentity.TileEntityFactoryElecAdvSC.M_DIE);
+        int need = Math.min(MATERIAL_KEEP, wantedDies) - have;
+        if (need <= 0) {
+            return;
+        }
+        ItemStack dieSample = elecAdv.sample(com.sc.tileentity.TileEntityFactoryElecAdvSC.M_DIE).copy();
+        dieSample.stackSize = 1;
+        IAEItemStack inMe = items.getStorageList().findPrecise(AEApi.instance().storage().createItemStack(dieSample));
+        long stored = inMe == null ? 0L : inMe.getStackSize();
+        long spare = stored - Math.max(0, dieFloor);
+        if (spare <= 0L) {
+            return;
+        }
+        need = (int) Math.min(need, spare);
+        need = Math.min(need, plant.meInputRoom(dieSample));
+        if (need > 0) {
+            feedItem(items, src, dieSample, need);
         }
     }
 
