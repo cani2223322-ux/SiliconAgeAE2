@@ -115,6 +115,13 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
 
     /** Sputter target variant chosen by the player for electronics plants: 0=Cu, 1=Al, 2=W. */
     public int sputterTarget;
+    /** Auto-craft missing raw materials (1 stack), feed fluids (4 buckets), and tools via AE2 when empty in ME. */
+    public boolean autoCraft;
+    static final int SUPPLY_ITEM_BATCH = MATERIAL_KEEP;
+    static final int SUPPLY_LOW_THRESHOLD = 16;
+    static final int SUPPLY_FLUID_BATCH = 4 * BUCKET;
+    private static final int SUPPLY_COOLDOWN_OK = 40;
+    private static final int SUPPLY_COOLDOWN_FAIL = 200;
     private static final int TOOL_CRAFT_AGAIN = 100;
     private java.util.concurrent.Future<appeng.api.networking.crafting.ICraftingJob> toolJob;
     private ItemStack toolAsked;
@@ -123,6 +130,9 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     private boolean toolFailed;
     private int toolCraftingMask;
     private int cachedToolMeMask;
+    private java.util.concurrent.Future<appeng.api.networking.crafting.ICraftingJob> supplyJob;
+    private String supplyAskedKey;
+    private final java.util.Map<String, Long> supplyCooldownUntil = new java.util.HashMap<String, Long>();
 
     /** Pending result and requested stock: pieces for items, mB and buckets respectively for fluids. */
     final int[] order = new int[LINES_MAX], keep = new int[LINES_MAX];
@@ -499,6 +509,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         int h = 17;
         h = 31 * h + (elec.off() ? 1 : 0);
         h = 31 * h + (feed ? 1 : 0);
+        h = 31 * h + (autoCraft ? 1 : 0);
         h = 31 * h + sputterTarget;
         h = 31 * h + cachedToolMeMask;
         int toolBits = 0;
@@ -532,6 +543,9 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         IAEItemStack stored = sg.getItemInventory().getStorageList().findPrecise(req);
         if (stored != null && stored.getStackSize() > 0) {
             return true;
+        }
+        if (!autoCraft) {
+            return false;
         }
         appeng.api.networking.crafting.ICraftingGrid cg =
                 (appeng.api.networking.crafting.ICraftingGrid) g.getCache(appeng.api.networking.crafting.ICraftingGrid.class);
@@ -655,12 +669,183 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
                     }
                     continue;
                 }
-                if (askToolCraft(g, sample, src)) {
+                if (autoCraft && askToolCraft(g, sample, src)) {
                     craftingMask |= 1 << col;
                 }
             }
         }
         toolCraftingMask = craftingMask;
+    }
+
+    /** True when the attached plant has any active line, pending order, unmet keep target, or active ore line. */
+    private boolean hasActivePlantWork() {
+        if (plant == null) {
+            return false;
+        }
+        if (oreOnly()) {
+            return hasOreList();
+        }
+        if (hasOreLineSwitch() && oreLineOn() && hasOreList()) {
+            return true;
+        }
+        int n = lines();
+        for (int l = 0; l < n; l++) {
+            if (plant.meLineOn(l) || displayOrder(l) > 0) {
+                return true;
+            }
+            if (!grouped && keep[l] > 0) {
+                int target = itemLines() ? keep[l] : keep[l] * BUCKET;
+                if (meHas[l] < target) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void pollSupplyJob(IGrid g) {
+        if (supplyJob == null || !supplyJob.isDone()) {
+            return;
+        }
+        long now = worldObj == null ? 0L : worldObj.getTotalWorldTime();
+        try {
+            appeng.api.networking.crafting.ICraftingJob job = supplyJob.get();
+            if (job != null && !job.isSimulation()) {
+                appeng.api.networking.crafting.ICraftingGrid cg =
+                        (appeng.api.networking.crafting.ICraftingGrid) g.getCache(appeng.api.networking.crafting.ICraftingGrid.class);
+                if (cg != null) {
+                    cg.submitJob(job, null, null, false, new MachineSource(this));
+                    if (supplyAskedKey != null) {
+                        supplyCooldownUntil.put(supplyAskedKey, now + SUPPLY_COOLDOWN_OK);
+                    }
+                }
+            } else if (supplyAskedKey != null) {
+                supplyCooldownUntil.put(supplyAskedKey, now + SUPPLY_COOLDOWN_FAIL);
+            }
+        } catch (Exception e) {
+            if (supplyAskedKey != null) {
+                supplyCooldownUntil.put(supplyAskedKey, now + SUPPLY_COOLDOWN_FAIL);
+            }
+        }
+        supplyJob = null;
+        supplyAskedKey = null;
+    }
+
+    private boolean requestSupplyCraft(IGrid g, appeng.api.networking.crafting.ICraftingGrid cg,
+            String key, ItemStack sample, int amount, MachineSource src) {
+        if (supplyJob != null || sample == null || amount <= 0) {
+            return false;
+        }
+        long now = worldObj == null ? 0L : worldObj.getTotalWorldTime();
+        Long until = supplyCooldownUntil.get(key);
+        if (until != null && now < until.longValue()) {
+            return false;
+        }
+        IAEItemStack probe = AEApi.instance().storage().createItemStack(sample);
+        if (probe == null) {
+            return false;
+        }
+        probe.setStackSize(1);
+        if (cg.isRequesting(probe) || cg.getCraftingFor(probe, null, 0, worldObj).isEmpty()) {
+            return false;
+        }
+        IAEItemStack req = probe.copy();
+        req.setStackSize(amount);
+        supplyAskedKey = key;
+        supplyJob = cg.beginCraftingJob(worldObj, g, src, req, new appeng.api.networking.crafting.ICraftingCallback() {
+            @Override
+            public void calculationComplete(appeng.api.networking.crafting.ICraftingJob job) {
+            }
+        });
+        return true;
+    }
+
+    /**
+     * Universal supply autocrafting for all plants (chemistry, electronics, ore/metallurgy):
+     * when enabled alongside feeding and the plant has active work, requests 1 stack (64) of any missing
+     * solid raw material or 4 buckets (4000 mB) of any missing feed fluid whose ME stock is depleted.
+     */
+    private void maintainSupplyAutocraft(IGrid g, IStorageGrid sg) {
+        if (g == null || sg == null || plant == null) {
+            return;
+        }
+        pollSupplyJob(g);
+        if (!feed || !autoCraft || !plant.meWorking() || supplyJob != null || !hasActivePlantWork()) {
+            return;
+        }
+        appeng.api.networking.crafting.ICraftingGrid cg =
+                (appeng.api.networking.crafting.ICraftingGrid) g.getCache(appeng.api.networking.crafting.ICraftingGrid.class);
+        if (cg == null) {
+            return;
+        }
+        IMEMonitor<IAEItemStack> items = sg.getItemInventory();
+        IMEMonitor<IAEFluidStack> fluids = sg.getFluidInventory();
+        MachineSource src = new MachineSource(this);
+
+        // 1. Solid raw materials (1 stack = 64)
+        for (int m = 0; m < plant.meMaterials(); m++) {
+            if (!materialWanted(m) || plant.meMaterialStock(m) >= SUPPLY_LOW_THRESHOLD) {
+                continue;
+            }
+            List<ItemStack> vars = variants(m);
+            boolean anyInMe = false;
+            ItemStack craftable = null;
+            for (ItemStack s : vars) {
+                if (s == null) {
+                    continue;
+                }
+                if (itemLines() && itemLineOf(s) >= 0) {
+                    continue; // never autocraft a product made by this same plant
+                }
+                IAEItemStack probe = AEApi.instance().storage().createItemStack(s);
+                if (probe == null) {
+                    continue;
+                }
+                probe.setStackSize(1);
+                IAEItemStack stored = items.getStorageList().findPrecise(probe);
+                if (stored != null && stored.getStackSize() > 0) {
+                    anyInMe = true;
+                    break;
+                }
+                if (craftable == null && !cg.getCraftingFor(probe, null, 0, worldObj).isEmpty()) {
+                    craftable = s;
+                }
+            }
+            if (!anyInMe && craftable != null) {
+                String key = "item:" + net.minecraft.item.Item.getIdFromItem(craftable.getItem()) + ":" + craftable.getItemDamage();
+                if (requestSupplyCraft(g, cg, key, craftable, SUPPLY_ITEM_BATCH, src)) {
+                    return;
+                }
+            }
+        }
+
+        // 2. Feed fluids (4 buckets = 4000 mB via ItemFluidDropSA)
+        if (plant instanceof TileEntityFactorySC && fluids != null) {
+            TileEntityFactorySC factory = (TileEntityFactorySC) plant;
+            Fluid[] raw = itemLines() ? plant.meFeedFluids() : new Fluid[]{FluidRegistry.WATER};
+            int limit = plant instanceof TileEntityFactoryElecSC && raw.length > 2 ? raw.length - 2 : raw.length;
+            for (int i = 0; i < limit; i++) {
+                Fluid fluid = raw[i];
+                if (fluid == null || fluid == FluidRegistry.WATER) {
+                    continue;
+                }
+                if (lineOf(fluid.getName()) >= 0) {
+                    continue; // never autocraft a fluid made by this same plant
+                }
+                int room = factory.fillInput(new FluidStack(fluid, 64000), false);
+                if (room < SUPPLY_FLUID_BATCH) {
+                    continue;
+                }
+                if (has(fluids, fluid) >= BUCKET) {
+                    continue;
+                }
+                ItemStack drop = ItemFluidDropSA.of(fluid, 1);
+                String key = "fluid:" + fluid.getName();
+                if (requestSupplyCraft(g, cg, key, drop, SUPPLY_FLUID_BATCH, src)) {
+                    return;
+                }
+            }
+        }
     }
 
     public int lineState(int line) {
@@ -859,6 +1044,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         }
         IStorageGrid sg = (IStorageGrid) g.getCache(IStorageGrid.class);
         maintainElectronicsTools(g, sg);
+        maintainSupplyAutocraft(g, sg);
         if (grouped) {
             if (itemLines()) {
                 for (int l = 0; l < lines(); l++) {
@@ -1394,6 +1580,19 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         markDirty();
     }
 
+    public void toggleAutoCraft() {
+        autoCraft = !autoCraft;
+        supplyCooldownUntil.clear();
+        if (node != null && node.getGrid() != null) {
+            IGrid g = node.getGrid();
+            refreshToolMeMask(g, (IStorageGrid) g.getCache(IStorageGrid.class));
+        } else {
+            cachedToolMeMask = 0;
+        }
+        patternsChanged = true;
+        markDirty();
+    }
+
     public void changeKeep(int line, int by) {
         if (line >= 0 && line < LINES_MAX) {
             keep[line] = Math.max(0, Math.min(MAX_KEEP, keep[line] + by));
@@ -1754,6 +1953,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         feed = !t.getBoolean("NoFeed");
         feedOre = t.getBoolean("FeedOre");
         byproducts = t.getBoolean("Byproducts");
+        autoCraft = t.getBoolean("AutoCraft");
         sputterTarget = Math.max(0, Math.min(2, t.getInteger("SputterTarget")));
         saved = t.hasKey("Saved") ? t.getLong("Saved") : -1;
         forced = t.getLong("Forced");
@@ -1790,6 +1990,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         t.setBoolean("NoFeed", !feed);
         t.setBoolean("FeedOre", feedOre);
         t.setBoolean("Byproducts", byproducts);
+        t.setBoolean("AutoCraft", autoCraft);
         t.setInteger("SputterTarget", sputterTarget);
         if (saved >= 0) {
             t.setLong("Saved", saved);

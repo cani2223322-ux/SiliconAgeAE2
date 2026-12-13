@@ -37,7 +37,7 @@ public class GuiFactoryGatewaySA extends GuiContainer {
     static final int BTN_ADD = 1000;  // client only: opens the drop-down
 
     private final ContainerFactoryGatewaySA c;
-    private GuiButton orePage, oreLine, targetBtn;
+    private GuiButton orePage, oreLine, targetBtn, autoCraftBtn;
     private boolean editingOres;
 
     private boolean showOres() {
@@ -60,9 +60,9 @@ public class GuiFactoryGatewaySA extends GuiContainer {
     public void initGui() {
         super.initGui();
         buttonList.clear();
-        buttonList.add(new GuiButton(ContainerFactoryGatewaySA.BTN_MODE, guiLeft + 8, guiTop + BTN_Y, 136, 20, ""));
-        buttonList.add(new GuiButton(ContainerFactoryGatewaySA.BTN_FEED, guiLeft + 148, guiTop + BTN_Y, 90, 20, ""));
-        buttonList.add(new GuiButton(ContainerFactoryGatewaySA.BTN_BYPRODUCTS, guiLeft + 242, guiTop + BTN_Y, 90, 20, ""));
+        buttonList.add(new GuiButton(ContainerFactoryGatewaySA.BTN_MODE, guiLeft + 8, guiTop + BTN_Y, 104, 20, ""));
+        buttonList.add(new GuiButton(ContainerFactoryGatewaySA.BTN_FEED, guiLeft + 115, guiTop + BTN_Y, 70, 20, ""));
+        buttonList.add(new GuiButton(ContainerFactoryGatewaySA.BTN_BYPRODUCTS, guiLeft + 261, guiTop + BTN_Y, 71, 20, ""));
         if (c.oreMode()) {
             buttonList.add(new GuiButton(BTN_ADD, guiLeft + DD_X, guiTop + DD_Y - 1, DD_W, 20, ""));
             String q = search == null ? "" : search.getText();
@@ -71,6 +71,8 @@ public class GuiFactoryGatewaySA extends GuiContainer {
             search.setText(q);
             search.setFocused(dropOpen);
         }
+        autoCraftBtn = new GuiButton(ContainerFactoryGatewaySA.BTN_AUTOCRAFT, guiLeft + 188, guiTop + BTN_Y, 70, 20, "");
+        buttonList.add(autoCraftBtn);
         oreLine = new GuiButton(ContainerFactoryGatewaySA.BTN_ORE_LINE, guiLeft + 204, guiTop + 2, 128, 15, "");
         oreLine.visible = false;
         buttonList.add(oreLine);
@@ -105,6 +107,10 @@ public class GuiFactoryGatewaySA extends GuiContainer {
         GuiButton byproducts = (GuiButton) buttonList.get(2);
         byproducts.visible = !showOres();
         byproducts.displayString = LangSAAE.tr(c.byproducts() ? "saae.gw.byp.on" : "saae.gw.byp.off");
+        if (autoCraftBtn != null) {
+            autoCraftBtn.visible = true;
+            autoCraftBtn.displayString = LangSAAE.tr(c.autoCraft() ? "saae.gw.autocraft.on" : "saae.gw.autocraft.off");
+        }
         if (showOres()) {
             ((GuiButton) buttonList.get(3)).displayString = LangSAAE.tr("saae.gw.ore.add") + (dropOpen ? " \u25B2" : " \u25BC");
             search.updateCursorCounter();
@@ -400,6 +406,14 @@ public class GuiFactoryGatewaySA extends GuiContainer {
                     tip.add("§7" + o);
                 }
             }
+            if (tip == null && !dropOpen && autoCraftBtn != null && autoCraftBtn.visible
+                    && mx >= autoCraftBtn.xPosition && mx < autoCraftBtn.xPosition + autoCraftBtn.width
+                    && my >= autoCraftBtn.yPosition && my < autoCraftBtn.yPosition + autoCraftBtn.height) {
+                tip = new ArrayList<String>();
+                for (Object o : fontRendererObj.listFormattedStringToWidth(LangSAAE.tr("saae.gw.autocraft.tip"), 180)) {
+                    tip.add("§7" + o);
+                }
+            }
             pendingTip = tip;
             return;
         }
@@ -465,6 +479,14 @@ public class GuiFactoryGatewaySA extends GuiContainer {
                 for (Object o : fontRendererObj.listFormattedStringToWidth(LangSAAE.tr(tips[i]), 180)) {
                     tip.add("§7" + o);
                 }
+            }
+        }
+        if (tip == null && autoCraftBtn != null && autoCraftBtn.visible
+                && mx >= autoCraftBtn.xPosition && mx < autoCraftBtn.xPosition + autoCraftBtn.width
+                && my >= autoCraftBtn.yPosition && my < autoCraftBtn.yPosition + autoCraftBtn.height) {
+            tip = new ArrayList<String>();
+            for (Object o : fontRendererObj.listFormattedStringToWidth(LangSAAE.tr("saae.gw.autocraft.tip"), 180)) {
+                tip.add("§7" + o);
             }
         }
         if (tip == null && targetBtn != null && targetBtn.visible

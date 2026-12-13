@@ -691,8 +691,15 @@ public final class SelfTestSAAE {
         net.minecraft.entity.player.InventoryPlayer inv = new net.minecraft.entity.player.InventoryPlayer(null);
         com.saae.gui.ContainerFactoryGatewaySA cont = new com.saae.gui.ContainerFactoryGatewaySA(inv, gw, false);
         boolean clicked = cont.enchantItem(null, com.saae.gui.ContainerFactoryGatewaySA.BTN_TARGET);
-        check(savedTarget == 2 && gw2.sputterTarget == 0 && clicked && gw.sputterTarget == 0 && !gw.canOfferLine(2),
-                "Gateway sputterTarget persists in NBT, cycles via BTN_TARGET, and blocks offline/unready electronics lines");
+        boolean acDefault = gw.autoCraft;
+        boolean acClicked = cont.enchantItem(null, com.saae.gui.ContainerFactoryGatewaySA.BTN_AUTOCRAFT);
+        net.minecraft.nbt.NBTTagCompound acTag = new net.minecraft.nbt.NBTTagCompound();
+        gw.writeToNBT(acTag);
+        com.saae.tile.TileFactoryGatewaySA gw3 = new com.saae.tile.TileFactoryGatewaySA();
+        gw3.readFromNBT(acTag);
+        check(savedTarget == 2 && gw2.sputterTarget == 0 && clicked && gw.sputterTarget == 0 && !gw.canOfferLine(2)
+                        && !acDefault && acClicked && gw.autoCraft && gw3.autoCraft,
+                "Gateway sputterTarget & autoCraft persist in NBT, toggle via Container buttons, and block unready electronics lines");
 
         ItemStack blk = com.saae.item.ItemFluidDropSA.blocker("saae.blocker.off", null);
         ItemStack mem = adv.meLineItem(2);

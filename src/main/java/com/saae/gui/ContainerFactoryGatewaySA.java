@@ -28,7 +28,7 @@ import net.minecraftforge.fluids.FluidRegistry;
 public class ContainerFactoryGatewaySA extends Container {
 
     public static final int W = 340, H = 240;
-    public static final int BTN_MODE = 0, BTN_FEED = 1, BTN_LINE = 2, BTN_LINE10 = 70, BTN_BYPRODUCTS = 60, BTN_ORE_LINE = 61, BTN_TARGET = 62, LINES_UI = 28;
+    public static final int BTN_MODE = 0, BTN_FEED = 1, BTN_LINE = 2, BTN_LINE10 = 70, BTN_BYPRODUCTS = 60, BTN_ORE_LINE = 61, BTN_TARGET = 62, BTN_AUTOCRAFT = 63, LINES_UI = 28;
     /** The ints: online, the plant's block id and meta, mode, feed, lines; then per line PER of them. */
     static final int HEAD = 7, PER = 9;
     /** L_LACK: the machine kind the line lacks + 1 (0: none). */
@@ -106,7 +106,8 @@ public class ContainerFactoryGatewaySA extends Container {
         v[3] = tile.mode | (tile.grouped() ? 32 : 0);
         v[4] = (!tile.feed ? 0 : tile.feedOre ? 2 : 1) | (tile.byproducts ? 4 : 0)
                 | (tile.hasOreLineSwitch() ? 16 | (tile.oreLineOn() ? 8 : 0) : 0)
-                | (tile.isElectronicsPlant() ? 32 | ((tile.sputterTarget & 3) << 6) : 0);
+                | (tile.isElectronicsPlant() ? 32 | ((tile.sputterTarget & 3) << 6) : 0)
+                | (tile.autoCraft ? 256 : 0);
         int n = Math.min(LINES_UI, tile.lines());
         v[5] = n;
         v[6] = tile.itemLines() ? 1 : 0;
@@ -234,6 +235,10 @@ public class ContainerFactoryGatewaySA extends Container {
         return t > 2 ? 0 : t;
     }
 
+    public boolean autoCraft() {
+        return (got[4] & 256) != 0;
+    }
+
     /** Client: two tabs - the ingot lines and the ore list (the Improved ore plant). */
     public boolean tabs() {
         return oreMode() && lines() > 0;
@@ -246,14 +251,22 @@ public class ContainerFactoryGatewaySA extends Container {
     @Override
     public boolean enchantItem(EntityPlayer p, int id) {
         if (tile.grouped() && (!TileFactoryGatewaySA.canConfigure(tile, p)
-                || id != BTN_FEED && id != BTN_ORE_LINE && id != BTN_BYPRODUCTS && id != BTN_TARGET)) {
+                || id != BTN_FEED && id != BTN_ORE_LINE && id != BTN_BYPRODUCTS && id != BTN_TARGET && id != BTN_AUTOCRAFT)) {
             return false;
         }
         if (oreMode() && tile.oreOnly()) {
-            if (id != BTN_FEED) {
-                return false;
+            if (id == BTN_FEED) {
+                tile.toggleFeed();
+                return true;
             }
-            tile.toggleFeed();
+            if (id == BTN_AUTOCRAFT) {
+                tile.toggleAutoCraft();
+                return true;
+            }
+            return false;
+        }
+        if (id == BTN_AUTOCRAFT) {
+            tile.toggleAutoCraft();
             return true;
         }
         if (id == BTN_ORE_LINE && tile.hasOreLineSwitch()) {
