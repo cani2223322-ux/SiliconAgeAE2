@@ -48,6 +48,14 @@ public class ClientProxySAAE extends CommonProxySAAE {
     }
 
     @Override
+    public net.minecraft.util.IIcon chestTopIcon(int layer) {
+        if (ModSAAE.disposalTank != null) {
+            return ModSAAE.disposalTank.getIcon(1, 0);
+        }
+        return net.minecraft.init.Blocks.lapis_block.getIcon(0, 0);
+    }
+
+    @Override
     public Object getClientGuiElement(int id, EntityPlayer p, World w, int x, int y, int z) {
         TileEntity te = w.getTileEntity(x, y, z);
         if (id == ModSAAE.GUI_INTERFACE && te instanceof TilePatternInterfaceSA) {

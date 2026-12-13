@@ -444,3 +444,34 @@ saae.blocker.off=Завод выключен
 saae.blocker.nomachine=Нет машины: %s
 saae.blocker.nofeed=Включите подвоз: %s
 saae.blocker.tip=§cУстраните нехватку на заводе (или включите подвоз в МЭ-шлюзе), чтобы разблокировать заказ.
+
+item.siliconageae2.fluidCellHousing.name=Корпус МЭ жидкостной ячейки
+saae.fcell.housing.tip=Объедините в верстаке с жидкостным компонентом хранения Silicon Age, чтобы собрать МЭ жидкостную ячейку.
+
+item.siliconageae2.fluidCellComponent.256k.name=Жидкостный компонент хранения 256K
+item.siliconageae2.fluidCellComponent.1m.name=Жидкостный компонент хранения 1M
+item.siliconageae2.fluidCellComponent.4m.name=Жидкостный компонент хранения 4M
+item.siliconageae2.fluidCellComponent.16m.name=Жидкостный компонент хранения 16M
+item.siliconageae2.fluidCellComponent.mono16k.name=Моно-жидкостный компонент хранения 16K
+item.siliconageae2.fluidCellComponent.mono1m.name=Моно-жидкостный компонент хранения 1M
+saae.fcell.comp.spec=§7Объём: §b%s B §7| Типов: §fдо %s
+saae.fcell.comp.spec.mono=§7Объём: §d%s B §7| Тип: §dМоно (1 тип)
+saae.fcell.comp.tip=Объедините с корпусом МЭ жидкостной ячейки в верстаке.
+
+item.siliconageae2.fluidCell.256k.name=МЭ жидкостная ячейка 256K
+item.siliconageae2.fluidCell.1m.name=МЭ жидкостная ячейка 1M
+item.siliconageae2.fluidCell.4m.name=МЭ жидкостная ячейка 4M
+item.siliconageae2.fluidCell.16m.name=МЭ жидкостная ячейка 16M
+item.siliconageae2.fluidCell.mono16k.name=МЭ моно-жидкостная ячейка 16K
+item.siliconageae2.fluidCell.mono1m.name=МЭ моно-жидкостная ячейка 1M
+
+saae.fcell.tip.volume=§7Объём: §b%s §7/ §f%s B
+saae.fcell.tip.types=§7Типов: §b%s §7/ §f%s
+saae.fcell.tip.types.mono=§7Моно-режим: §d%s §7/ §f%s тип
+saae.fcell.tip.whitelist=§aФильтр (белый список: %s)
+saae.fcell.tip.blacklist=§eФильтр (чёрный список: %s)
+saae.fcell.tip.more=  §8... и ещё %s
+saae.fcell.tip.disassemble=§8Shift + ПКМ — разобрать на корпус и компонент
+saae.fcell.tip.drain=§8Расход энергии: %s AE/t
+saae.fcell.tip.workbench=§8Настройка фильтра и карты инверсии — в Верстаке для ячеек AE2
+saae.fcell.chest.info=§bМЭ жидкостная ячейка: §f%s / %s B §7(типов: %s/%s). §8Для просмотра используйте МЭ жидкостный терминал или МЭ-накопитель.

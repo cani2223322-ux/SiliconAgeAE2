@@ -444,3 +444,34 @@ saae.blocker.off=Plant is switched off
 saae.blocker.nomachine=Machine missing: %s
 saae.blocker.nofeed=Enable feeding: %s
 saae.blocker.tip=§cFix the missing requirement in the plant (or enable feeding in the ME Gateway) to unlock this craft.
+
+item.siliconageae2.fluidCellHousing.name=ME Fluid Storage Housing
+saae.fcell.housing.tip=Combine in a crafting grid with any Silicon Age Fluid Storage Component to build an ME Fluid Storage Cell.
+
+item.siliconageae2.fluidCellComponent.256k.name=256K Fluid Storage Component
+item.siliconageae2.fluidCellComponent.1m.name=1M Fluid Storage Component
+item.siliconageae2.fluidCellComponent.4m.name=4M Fluid Storage Component
+item.siliconageae2.fluidCellComponent.16m.name=16M Fluid Storage Component
+item.siliconageae2.fluidCellComponent.mono16k.name=16K Mono Fluid Storage Component
+item.siliconageae2.fluidCellComponent.mono1m.name=1M Mono Fluid Storage Component
+saae.fcell.comp.spec=§7Capacity: §b%s B §7| Types: §fup to %s
+saae.fcell.comp.spec.mono=§7Capacity: §d%s B §7| Mode: §dMono (1 type)
+saae.fcell.comp.tip=Combine with an ME Fluid Storage Housing in a crafting grid.
+
+item.siliconageae2.fluidCell.256k.name=256K ME Fluid Storage Cell
+item.siliconageae2.fluidCell.1m.name=1M ME Fluid Storage Cell
+item.siliconageae2.fluidCell.4m.name=4M ME Fluid Storage Cell
+item.siliconageae2.fluidCell.16m.name=16M ME Fluid Storage Cell
+item.siliconageae2.fluidCell.mono16k.name=16K ME Mono Fluid Storage Cell
+item.siliconageae2.fluidCell.mono1m.name=1M ME Mono Fluid Storage Cell
+
+saae.fcell.tip.volume=§7Volume: §b%s §7/ §f%s B
+saae.fcell.tip.types=§7Types: §b%s §7/ §f%s
+saae.fcell.tip.types.mono=§7Mono mode: §d%s §7/ §f%s type
+saae.fcell.tip.whitelist=§aFormatted (whitelist: %s)
+saae.fcell.tip.blacklist=§eFormatted (blacklist: %s)
+saae.fcell.tip.more=  §8... and %s more
+saae.fcell.tip.disassemble=§8Shift + RMB — disassemble into housing and component
+saae.fcell.tip.drain=§8Idle drain: %s AE/t
+saae.fcell.tip.workbench=§8Format filters and Inverter Card in an AE2 Cell Workbench
+saae.fcell.chest.info=§bME Fluid Storage Cell: §f%s / %s B §7(types: %s/%s). §8Use an ME Fluid Terminal or ME Drive to access fluids.

@@ -31,7 +31,12 @@ public class CommonProxySAAE implements IGuiHandler {
         com.saae.gui.MultitoolNetSA.register();
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new com.saae.item.ItemMeMultitoolSA.StorageFaceClickHandler());
         NetworkRegistry.INSTANCE.registerGuiHandler(SAAEMod.instance, this);
+        appeng.api.AEApi.instance().registries().cell().addCellHandler(new com.saae.cell.FluidCellHandlerSA());
         ModSAAE.recipes();
+    }
+
+    public net.minecraft.util.IIcon chestTopIcon(int layer) {
+        return null;
     }
 
     public void postInit(FMLPostInitializationEvent e) {

@@ -43,6 +43,9 @@ public final class ModSAAE {
     public static Item interfaceTerminal;
     public static Item meSmartCable;
     public static Item meMultitool;
+    public static Item fluidCellHousing;
+    public static Item fluidCellComponent;
+    public static Item fluidCell;
 
     private ModSAAE() {
     }
@@ -78,6 +81,12 @@ public final class ModSAAE {
         GameRegistry.registerTileEntity(com.saae.tile.TileDisposalTankSA.class, ReferenceSAAE.MODID + ".disposalTank");
         meMultitool = new com.saae.item.ItemMeMultitoolSA();
         GameRegistry.registerItem(meMultitool, "meMultitool");
+        fluidCellHousing = new com.saae.cell.ItemFluidCellHousingSA();
+        GameRegistry.registerItem(fluidCellHousing, "fluidCellHousing");
+        fluidCellComponent = new com.saae.cell.ItemFluidCellComponentSA();
+        GameRegistry.registerItem(fluidCellComponent, "fluidCellComponent");
+        fluidCell = new com.saae.cell.ItemFluidCellSA();
+        GameRegistry.registerItem(fluidCell, "fluidCell");
     }
 
     /**
@@ -170,6 +179,97 @@ public final class ModSAAE {
             GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(meMultitool),
                     "TCT", "WDN", "TET",
                     'T', ti, 'C', calc, 'W', qWrench, 'D', die, 'N', netToolAny, 'E', eng));
+        }
+        addFluidCellRecipes(logic, calc, eng, bucket);
+    }
+
+    private static void addFluidCellRecipes(ItemStack logic, ItemStack calc, ItemStack eng, ItemStack bucket) {
+        if (fluidCellHousing == null || fluidCellComponent == null || fluidCell == null) {
+            return;
+        }
+        for (int i = 0; i < com.saae.cell.FluidCellTierSA.VALUES.length; i++) {
+            appeng.api.config.Upgrades.INVERTER.registerItem(new ItemStack(fluidCell, 1, i), 1);
+            GameRegistry.addShapelessRecipe(new ItemStack(fluidCell, 1, i),
+                    new ItemStack(fluidCellHousing, 1),
+                    new ItemStack(fluidCellComponent, 1, i));
+        }
+
+        Object glass = AEApi.instance().definitions().blocks().quartzGlass().maybeStack(1).orNull();
+        if (glass == null) {
+            glass = "blockGlass";
+        }
+        Object steel = com.sc.init.ModItems.ingot != null
+                ? com.sc.init.ModItems.ingot.stackOf(com.sc.util.Material.STEEL)
+                : "ingotIron";
+        GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(fluidCellHousing, 1),
+                "GRG", "RBR", "SSS",
+                'G', glass, 'R', "dustRedstone", 'B', bucket, 'S', steel));
+        for (int i = 0; i < com.saae.cell.FluidCellTierSA.VALUES.length; i++) {
+            GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(fluidCell, 1, i),
+                    "GRG", "RCR", "SSS",
+                    'G', glass, 'R', "dustRedstone", 'C', new ItemStack(fluidCellComponent, 1, i), 'S', steel));
+        }
+
+        if (com.sc.init.ModBlocks.tankSC == null || com.sc.init.ModItems.ingot == null
+                || com.sc.init.ModItems.siliconMaterial == null) {
+            return;
+        }
+        ItemStack certus = AEApi.instance().definitions().materials().certusQuartzCrystal().maybeStack(1).orNull();
+        if (certus == null) {
+            certus = new ItemStack(Items.quartz);
+        }
+        ItemStack ti = com.sc.init.ModItems.ingot.stackOf(com.sc.util.Material.TITANIUM);
+        ItemStack memChip = com.sc.init.ModItems.siliconMaterial.stackOf(com.sc.util.SiliconMaterial.MEMORY_CHIP);
+        ItemStack ctrl = com.sc.init.ModItems.siliconMaterial.stackOf(com.sc.util.SiliconMaterial.CONTROLLER);
+        ItemStack proc = com.sc.init.ModItems.siliconMaterial.stackOf(com.sc.util.SiliconMaterial.PROCESSOR);
+        ItemStack exoProc = com.sc.init.ModItems.siliconMaterial.stackOf(com.sc.util.SiliconMaterial.EXO_PROCESSOR);
+        ItemStack singMat = com.sc.init.ModItems.siliconMaterial.stackOf(com.sc.util.SiliconMaterial.SINGULAR_MATRIX);
+        ItemStack tankSteel = new ItemStack(com.sc.init.ModBlocks.tankSC, 1, 0);
+        ItemStack tankTi = new ItemStack(com.sc.init.ModBlocks.tankSC, 1, 1);
+        ItemStack tankW = new ItemStack(com.sc.init.ModBlocks.tankSC, 1, 2);
+        ItemStack tankSc = new ItemStack(com.sc.init.ModBlocks.tankSC, 1, 3);
+        ItemStack tankSing = new ItemStack(com.sc.init.ModBlocks.tankSC, 1, 4);
+        ItemStack comp256k = new ItemStack(fluidCellComponent, 1, 0);
+        ItemStack comp1m = new ItemStack(fluidCellComponent, 1, 1);
+        ItemStack comp4m = new ItemStack(fluidCellComponent, 1, 2);
+        ItemStack comp16m = new ItemStack(fluidCellComponent, 1, 3);
+
+        // 0: 256K (Steel)
+        GameRegistry.addRecipe(new ShapedOreRecipe(comp256k,
+                "RTR", "QLQ", "RMR",
+                'R', "dustRedstone", 'T', tankSteel, 'Q', certus, 'L', logic, 'M', memChip));
+
+        // 1: 1M (Titanium)
+        if (calc != null) {
+            GameRegistry.addRecipe(new ShapedOreRecipe(comp1m,
+                    "IPI", "CTC", "ICI",
+                    'I', ti, 'P', calc, 'C', comp256k, 'T', tankTi));
+        }
+
+        // 2: 4M (Quantum)
+        GameRegistry.addRecipe(new ShapedOreRecipe(comp4m,
+                "PEP", "CTC", "DCD",
+                'P', proc, 'E', eng, 'C', comp1m, 'T', tankW, 'D', "dustGlowstone"));
+
+        // 3: 16M (Singular)
+        if (com.sc.init.ModItems.singularClot != null && com.sc.init.ModItems.singularCrumb != null) {
+            GameRegistry.addRecipe(new ShapedOreRecipe(comp16m,
+                    "XSX", "CTC", "KCK",
+                    'X', exoProc, 'S', new ItemStack(com.sc.init.ModItems.singularClot),
+                    'C', comp4m, 'T', tankSc, 'K', new ItemStack(com.sc.init.ModItems.singularCrumb)));
+        }
+
+        // 4: MONO 16K (Titanium Mono)
+        GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(fluidCellComponent, 1, 4),
+                "IEI", "CTC", "IKI",
+                'I', ti, 'E', eng, 'C', comp1m, 'T', tankW, 'K', ctrl));
+
+        // 5: MONO 1M (Singular Mono)
+        if (com.sc.init.ModItems.singularClot != null) {
+            GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(fluidCellComponent, 1, 5),
+                    "SMS", "CTC", "SXS",
+                    'S', new ItemStack(com.sc.init.ModItems.singularClot),
+                    'M', singMat, 'C', comp16m, 'T', tankSing, 'X', exoProc));
         }
     }
 }

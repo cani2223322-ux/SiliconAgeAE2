@@ -56,6 +56,7 @@ public final class SelfTestSAAE {
             meSmartCable();
             meMultitool();
             electronicsTools();
+            fluidCells();
         } catch (Throwable t) {
             failed++;
             System.out.println("[SAAE-TEST] FAIL crashed: " + t);
@@ -767,6 +768,170 @@ public final class SelfTestSAAE {
         int chemTaken = chemAdv.meTakeOutput(chemByprod, 42, true);
         check(chemFound == 42 && chemTaken == 42 && chemAdv.getStackInSlot(com.sc.tileentity.TileEntityFactorySC.FIRST_OUT) == null,
                 "Chemistry plant solid output slots (by-products) are visible to gateway meOutputs() and drained cleanly");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void fluidCells() {
+        appeng.api.storage.ICellRegistry reg = AEApi.instance().registries().cell();
+        boolean allHandled = ModSAAE.fluidCellHousing != null && ModSAAE.fluidCellComponent != null && ModSAAE.fluidCell != null;
+        for (int i = 0; i < com.saae.cell.FluidCellTierSA.VALUES.length; i++) {
+            ItemStack cell = new ItemStack(ModSAAE.fluidCell, 1, i);
+            appeng.api.storage.ICellHandler h = reg.getHandler(cell);
+            allHandled &= reg.isCellHandled(cell)
+                    && h instanceof com.saae.cell.FluidCellHandlerSA
+                    && reg.getCellInventory(cell, null, appeng.api.storage.StorageChannel.ITEMS) == null
+                    && reg.getCellInventory(cell, null, appeng.api.storage.StorageChannel.FLUIDS) instanceof com.saae.cell.FluidCellInventorySA
+                    && h.cellIdleDrain(cell, null) == com.saae.cell.FluidCellTierSA.VALUES[i].idleDrain;
+        }
+        check(allHandled, "All 6 ME Fluid Storage Cell tiers are registered with AE2 ICellRegistry (FLUIDS only, exact idleDrain)");
+
+        // Test 256K: inject/extract remainder, SIMULATE safety, NBT persistence, ISaveProvider callback, LED status 1/2/3/4
+        final int[] saveCalls = {0};
+        appeng.api.storage.ISaveProvider saver = new appeng.api.storage.ISaveProvider() {
+            @Override
+            public void saveChanges(appeng.api.storage.IMEInventory cellInventory) {
+                saveCalls[0]++;
+            }
+        };
+        ItemStack c256 = new ItemStack(ModSAAE.fluidCell, 1, 0);
+        com.saae.cell.FluidCellInventorySA inv256 = (com.saae.cell.FluidCellInventorySA) reg.getCellInventory(
+                c256, saver, appeng.api.storage.StorageChannel.FLUIDS);
+        appeng.api.storage.ICellHandler handler = reg.getHandler(c256);
+        int stEmpty = handler.getStatusForCell(c256, inv256);
+        appeng.api.storage.data.IAEFluidStack waterReq = AEApi.instance().storage().createFluidStack(
+                new FluidStack(FluidRegistry.WATER, 1));
+        waterReq.setStackSize(600000L);
+        appeng.api.storage.data.IAEFluidStack simRem = inv256.injectItems(waterReq.copy(),
+                appeng.api.config.Actionable.SIMULATE, null);
+        boolean simUntouched = simRem == null && inv256.isEmpty() && saveCalls[0] == 0;
+        appeng.api.storage.data.IAEFluidStack modRem = inv256.injectItems(waterReq.copy(),
+                appeng.api.config.Actionable.MODULATE, null);
+        int stPartial = handler.getStatusForCell(c256, inv256);
+        appeng.api.storage.data.IAEFluidStack lavaReq = AEApi.instance().storage().createFluidStack(
+                new FluidStack(FluidRegistry.LAVA, 1));
+        lavaReq.setStackSize(500000L); // only 424000 free on 1024000 cell
+        appeng.api.storage.data.IAEFluidStack overflow = inv256.injectItems(lavaReq.copy(),
+                appeng.api.config.Actionable.MODULATE, null);
+        int stFull = handler.getStatusForCell(c256, inv256);
+        // Reopen from same ItemStack to verify NBT persistence
+        com.saae.cell.FluidCellInventorySA reopened = new com.saae.cell.FluidCellInventorySA(c256, null);
+        appeng.api.storage.data.IAEFluidStack gotWater = reopened.extractItems(waterReq.copy(),
+                appeng.api.config.Actionable.MODULATE, null);
+        appeng.api.storage.data.IAEFluidStack gotLava = reopened.extractItems(lavaReq.copy(),
+                appeng.api.config.Actionable.MODULATE, null);
+        check(stEmpty == 1 && simUntouched && modRem == null && stPartial == 2
+                        && overflow != null && overflow.getStackSize() == 76000L && stFull == 4
+                        && saveCalls[0] == 2
+                        && gotWater != null && gotWater.getStackSize() == 600000L
+                        && gotLava != null && gotLava.getStackSize() == 424000L
+                        && reopened.isEmpty() && !c256.hasTagCompound(),
+                "256K fluid cell: SIMULATE/MODULATE, exact overflow remainder, LED status 1/2/4, NBT round-trip and clean empty tag");
+
+        // Test 256K type limit (16 types -> status 3, 17th rejected)
+        ItemStack cTypes = new ItemStack(ModSAAE.fluidCell, 1, 0);
+        com.saae.cell.FluidCellInventorySA invTypes = new com.saae.cell.FluidCellInventorySA(cTypes, null);
+        int added = 0;
+        boolean seventeenthRejected = false;
+        for (net.minecraftforge.fluids.Fluid f : FluidRegistry.getRegisteredFluids().values()) {
+            if (f == null) {
+                continue;
+            }
+            appeng.api.storage.data.IAEFluidStack fs = AEApi.instance().storage().createFluidStack(new FluidStack(f, 1000));
+            if (fs == null) {
+                continue;
+            }
+            appeng.api.storage.data.IAEFluidStack rem = invTypes.injectItems(fs, appeng.api.config.Actionable.MODULATE, null);
+            if (added < 16) {
+                if (rem == null) {
+                    added++;
+                }
+            } else {
+                seventeenthRejected = (rem != null && rem.getStackSize() == 1000L);
+                break;
+            }
+        }
+        check(added == 16 && invTypes.getStatus() == 3 && seventeenthRejected,
+                "256K fluid cell enforces 16-type cap (LED status 3, 17th fluid rejected)");
+
+        // Test MONO 1M: 1,000,000,000 mB (1M buckets), 1 type, status stays 2 while partial, rejects 2nd type
+        ItemStack cMono = new ItemStack(ModSAAE.fluidCell, 1, com.saae.cell.FluidCellTierSA.MONO_1M.meta);
+        com.saae.cell.FluidCellInventorySA invMono = new com.saae.cell.FluidCellInventorySA(cMono, null);
+        appeng.api.storage.data.IAEFluidStack huge = AEApi.instance().storage().createFluidStack(
+                new FluidStack(FluidRegistry.WATER, 1));
+        huge.setStackSize(750000000L); // 750,000 buckets
+        appeng.api.storage.data.IAEFluidStack remHuge = invMono.injectItems(huge.copy(),
+                appeng.api.config.Actionable.MODULATE, null);
+        int monoPartial = invMono.getStatus();
+        appeng.api.storage.data.IAEFluidStack secondType = AEApi.instance().storage().createFluidStack(
+                new FluidStack(FluidRegistry.LAVA, 1000));
+        appeng.api.storage.data.IAEFluidStack rejSecond = invMono.injectItems(secondType,
+                appeng.api.config.Actionable.MODULATE, null);
+        appeng.api.storage.data.IAEFluidStack topOff = AEApi.instance().storage().createFluidStack(
+                new FluidStack(FluidRegistry.WATER, 1));
+        topOff.setStackSize(300000000L); // 250M fits, 50M left
+        appeng.api.storage.data.IAEFluidStack remTopOff = invMono.injectItems(topOff,
+                appeng.api.config.Actionable.MODULATE, null);
+        com.saae.cell.FluidCellInventorySA monoBack = new com.saae.cell.FluidCellInventorySA(cMono, null);
+        check(remHuge == null && monoPartial == 2
+                        && rejSecond != null && rejSecond.getStackSize() == 1000L
+                        && remTopOff != null && remTopOff.getStackSize() == 50000000L
+                        && monoBack.getUsedMb() == 1000000000L && monoBack.getStatus() == 4,
+                "MONO 1M fluid cell holds 1,000,000,000 mB (1M buckets) of 1 fluid, rejects 2nd fluid, status 2->4");
+
+        // Test ICellWorkbenchItem formatting (whitelist + Inverter Card blacklist) with bucket, drop and SA tank
+        ItemStack cFmt = new ItemStack(ModSAAE.fluidCell, 1, 1);
+        com.saae.cell.ItemFluidCellSA cellItem = (com.saae.cell.ItemFluidCellSA) ModSAAE.fluidCell;
+        net.minecraft.inventory.IInventory cfg = cellItem.getConfigInventory(cFmt);
+        cfg.setInventorySlotContents(0, new ItemStack(Items.water_bucket));
+        cfg.setInventorySlotContents(1, com.saae.item.ItemFluidDropSA.of(com.sc.init.ModFluids.oxygen, 1));
+        cfg.markDirty();
+        com.saae.cell.FluidCellInventorySA invWl = new com.saae.cell.FluidCellInventorySA(cFmt, null);
+        boolean wlOk = invWl.isFormatted() && !invWl.isInverted()
+                && invWl.validForPass(1) && !invWl.validForPass(2)
+                && invWl.allowsFluid(FluidRegistry.WATER)
+                && invWl.allowsFluid(com.sc.init.ModFluids.oxygen)
+                && !invWl.allowsFluid(FluidRegistry.LAVA)
+                && invWl.injectItems(AEApi.instance().storage().createFluidStack(new FluidStack(FluidRegistry.LAVA, 1000)),
+                        appeng.api.config.Actionable.MODULATE, null) != null;
+        ItemStack inverter = AEApi.instance().definitions().materials().cardInverter().maybeStack(1).orNull();
+        net.minecraft.inventory.IInventory upg = cellItem.getUpgradesInventory(cFmt);
+        if (inverter != null) {
+            upg.setInventorySlotContents(0, inverter.copy());
+            upg.markDirty();
+        }
+        com.saae.cell.FluidCellInventorySA invBl = new com.saae.cell.FluidCellInventorySA(cFmt, null);
+        boolean blOk = inverter != null && invBl.isFormatted() && invBl.isInverted()
+                && !invBl.validForPass(1) && invBl.validForPass(2)
+                && !invBl.allowsFluid(FluidRegistry.WATER)
+                && invBl.allowsFluid(FluidRegistry.LAVA)
+                && invBl.injectItems(AEApi.instance().storage().createFluidStack(new FluidStack(FluidRegistry.LAVA, 1000)),
+                        appeng.api.config.Actionable.MODULATE, null) == null;
+        check(wlOk && blOk, "Cell Workbench formatting: whitelist (bucket + drop) and Inverter Card blacklist work cleanly");
+
+        // Test crafting recipes (housing + 6 components + 12 cell assembly recipes)
+        int housingRec = 0;
+        boolean[] compRec = new boolean[6];
+        int[] cellRec = new int[6];
+        for (Object r : net.minecraft.item.crafting.CraftingManager.getInstance().getRecipeList()) {
+            if (r instanceof net.minecraft.item.crafting.IRecipe) {
+                ItemStack out = ((net.minecraft.item.crafting.IRecipe) r).getRecipeOutput();
+                if (out == null) {
+                    continue;
+                }
+                if (out.getItem() == ModSAAE.fluidCellHousing) {
+                    housingRec++;
+                } else if (out.getItem() == ModSAAE.fluidCellComponent && out.getItemDamage() >= 0 && out.getItemDamage() < 6) {
+                    compRec[out.getItemDamage()] = true;
+                } else if (out.getItem() == ModSAAE.fluidCell && out.getItemDamage() >= 0 && out.getItemDamage() < 6) {
+                    cellRec[out.getItemDamage()]++;
+                }
+            }
+        }
+        boolean allRec = housingRec >= 1;
+        for (int i = 0; i < 6; i++) {
+            allRec &= compRec[i] && cellRec[i] >= 2;
+        }
+        check(allRec, "Fluid cell recipes registered: housing, all 6 components, and 2 assembly paths (shapeless + shaped) per cell");
     }
 
     private static void insertion() {
