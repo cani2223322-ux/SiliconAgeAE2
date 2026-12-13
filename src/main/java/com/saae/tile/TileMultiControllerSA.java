@@ -350,8 +350,8 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
             for (int l = 0; l < LINES; l++)
                 if (m.lots[l] != null)
                     settle(g, m, t, l, storage);
-            if (!m.detach && m.offset == 0)
-                t.exportStoredIngots(storage.getItemInventory(), outputBlocked);
+            if (!m.detach && (m.offset == 0 || m.offset == ELECTRONICS))
+                t.exportStoredIngots(storage.getItemInventory(), outputBlocked, m.offset);
             if (!m.detach && m.offset == CHEMISTRY) {
                 for (int local = 0; local < m.lines; local++) {
                     int line = CHEMISTRY + local;
