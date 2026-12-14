@@ -366,7 +366,7 @@ public class GuiMultiControllerSA extends GuiContainer {
         }
         text(tr(!n.getBoolean("online") ? "offline" : n.getBoolean("leader") ? "leader" : "passive"), 440, 60, 190, MUTED, 1, true);
         String[] keys = { "product", "stock", "keep", "cpu", "work", "plants" };
-        int[] col = { 160, 309, 369, 466, 511, 576, 631 };
+        int[] col = { 160, 302, 358, 455, 520, 578, 631 };
         box(159, 79, 473, 181, false);
         for (int i = 0; i < keys.length; i++) {
             center(tr(keys[i]), col[i] + 2, 89, col[i + 1] - col[i] - 4, WHITE);
@@ -381,15 +381,21 @@ public class GuiMultiControllerSA extends GuiContainer {
             int l = first + r, y = 107 + 38 * r;
             drawRect(160, y, 631, y + 1, EDGE);
             productIcon(l, 164, y + 11);
-            label(container.tile.productName(l), 184, y + 14, 121, value(n, "available", l) > 0 ? WHITE : MUTED);
+            label(container.tile.productName(l), 184, y + 14, 115, value(n, "available", l) > 0 ? WHITE : MUTED);
             long st = value(n, "stock", l), kp = value(n, "keep", l), ord = value(n, "orders", l), asg = value(n, "assigned", l);
-            center(chem ? formatChem(st, chemBuckets) : "" + st, 311, y + 14, 56, WHITE);
-            button(r, minusLbl, 372, y + 8, buttonWidth, 20, false);
-            center(chem ? formatChem(kp * 1000L, chemBuckets) : "" + kp, 373 + buttonWidth, y + 14, 89 - 2 * buttonWidth, WHITE);
-            button(4 + r, plusLbl, 463 - buttonWidth, y + 8, buttonWidth, 20, false);
-            center(chem ? formatChem(ord, chemBuckets) : "" + ord, 468, y + 14, 41, WHITE);
-            center(chem ? formatChem(asg, chemBuckets) : "" + asg, 513, y + 14, 61, WHITE);
-            center("" + value(n, "available", l), 578, y + 14, 51, WHITE);
+            center(chem ? formatChem(st, chemBuckets) : "" + st, 304, y + 14, 52, WHITE);
+            button(r, minusLbl, 361, y + 8, buttonWidth, 20, false);
+            center(chem ? formatChem(kp * 1000L, chemBuckets) : "" + kp, 362 + buttonWidth, y + 14, 89 - 2 * buttonWidth, WHITE);
+            button(4 + r, plusLbl, 452 - buttonWidth, y + 8, buttonWidth, 20, false);
+            String ordText = chem ? formatChem(ord, chemBuckets) : "" + ord;
+            if (ord > 0) {
+                center(ordText, 457, y + 14, 42, GOLD);
+                accentButton(ContainerMultiControllerSA.CANCEL_BASE + r, "x", 501, y + 9, 16, 18, RED, 0xd34a1a1a, RED);
+            } else {
+                center(ordText, 457, y + 14, 61, MUTED);
+            }
+            center(chem ? formatChem(asg, chemBuckets) : "" + asg, 522, y + 14, 54, WHITE);
+            center("" + value(n, "available", l), 580, y + 14, 49, WHITE);
         }
         if (chem) {
             label(tr(chemBuckets ? "units.buckets" : "units.mb"), 163, 265, 380, MUTED);

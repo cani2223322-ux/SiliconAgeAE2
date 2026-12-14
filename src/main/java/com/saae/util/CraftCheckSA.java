@@ -101,4 +101,45 @@ public final class CraftCheckSA {
             links.put(key, link);
         }
     }
+
+    private static java.lang.reflect.Field finalOutputField;
+    private static boolean finalOutputChecked;
+
+    /**
+     * Cancels any busy AE2 crafting CPU whose direct finalOutput matches `what` (leaving larger parent jobs intact).
+     * Returns true if at least one matching CPU was canceled.
+     */
+    public static boolean cancelDirectCpuJob(ICraftingGrid cg, IAEItemStack what) {
+        if (cg == null || what == null) {
+            return false;
+        }
+        if (!finalOutputChecked) {
+            finalOutputChecked = true;
+            try {
+                java.lang.reflect.Field f = CraftingCPUCluster.class.getDeclaredField("finalOutput");
+                f.setAccessible(true);
+                finalOutputField = f;
+            } catch (Throwable ignored) {
+            }
+        }
+        if (finalOutputField == null) {
+            return false;
+        }
+        boolean canceled = false;
+        for (ICraftingCPU cpu : cg.getCpus()) {
+            if (!(cpu instanceof CraftingCPUCluster) || !cpu.isBusy()) {
+                continue;
+            }
+            CraftingCPUCluster cluster = (CraftingCPUCluster) cpu;
+            try {
+                Object outObj = finalOutputField.get(cluster);
+                if (outObj instanceof IAEItemStack && what.isSameType((IAEItemStack) outObj)) {
+                    cluster.cancel();
+                    canceled = true;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return canceled;
+    }
 }

@@ -136,6 +136,7 @@ public class ContainerMultiControllerSA extends Container {
         return null;
     }
     static final int THOUSAND_BASE = 56;
+    static final int CANCEL_BASE = 64;
 
     @Override
     public boolean enchantItem(EntityPlayer p, int button) {
@@ -155,6 +156,10 @@ public class ContainerMultiControllerSA extends Container {
             int magnitude = button >= THOUSAND_BASE ? 1000 : button >= 40 ? 100 : button >= 8 ? 10 : 1;
             int step = button % 8 < 4 ? -magnitude : magnitude;
             tile.adjust(line, step);
+        } else if (button >= CANCEL_BASE && button < CANCEL_BASE + 4) {
+            int line = n.getInteger("first") + (button - CANCEL_BASE);
+            if (!other.isEmpty() || line >= n.getInteger("start") + n.getInteger("length")) return false;
+            tile.cancelOrder(line);
         } else if (button==35 || button==36) productPage=Math.max(0,Math.min(n.getInteger("pages")-1,productPage+(button==35?-1:1)));
         else if (button == 16 || button == 17) {
             page = Math.max(0, Math.min(Math.max(0, (n.getInteger("visible") - 1) / 4), page + (button == 17 ? 1 : -1)));

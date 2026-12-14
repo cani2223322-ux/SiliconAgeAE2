@@ -44,6 +44,8 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
     private static final Material[] PRODUCTS = {Material.MAGNESIUM, Material.ALUMINIUM, Material.STEEL, Material.TITANIUM};
     private int advertised;
     private int advertisedBlockers;
+    /** Consecutive networkTicks (~1s each) where a CPU order has no matching busy AE2 CPU. */
+    private final int[] cpuMissingTicks = new int[LINES];
     public ItemStack product(int line) {
         if (line < ELECTRONICS) return ModItems.ingot.stackOf(PRODUCTS[line]);
         if (line >= CHEMISTRY) return ItemFluidDropSA.of(fluid(line),1);
@@ -299,6 +301,7 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
             if ((l<CHEMISTRY ? data.isFactoryItem() && product(l).isItemEqual(data.outputs.get(0)) :
                     fluid(l).getName().equals(data.factoryFluid())) && (mask(g) & 1 << l)!=0 && g.orders[l]<=1000000-unit(l)) {
                 g.orders[l]+=unit(l);
+                cpuMissingTicks[l] = 0;
                 FactoryGroupsSA.get().markDirty();
                 return true;
             }
@@ -367,6 +370,7 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
                 FactoryGroupsSA.get().markDirty();
             }
         }
+        reconcileCpuOrders(g, storage);
         for (int l = 0; l < LINES; l++) {
             meHas[l]=stock(storage,l);
             if ((flags & 1 << l) == 0)
@@ -377,6 +381,84 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
             if (shortage > 0) allocate(g, l, shortage - g.assigned(l, false), false);
         }
         tickDisposal(g, storage);
+    }
+
+    /**
+     * Auto-cancels orphaned CPU orders when no AE2 crafting CPU is still requesting the product
+     * for 2 consecutive networkTicks (~2s), e.g. after the player cancels the job in an AE2 Crafting Monitor.
+     */
+    private void reconcileCpuOrders(Group g, IStorageGrid storage) {
+        if (grid() == null) {
+            return;
+        }
+        appeng.api.networking.crafting.ICraftingGrid cg =
+                (appeng.api.networking.crafting.ICraftingGrid) grid().getCache(appeng.api.networking.crafting.ICraftingGrid.class);
+        if (cg == null) {
+            return;
+        }
+        for (int l = 0; l < LINES; l++) {
+            boolean hasCpuOrder = g.orders[l] > 0 || g.assigned(l, true) > 0;
+            if (!hasCpuOrder) {
+                cpuMissingTicks[l] = 0;
+                continue;
+            }
+            ItemStack prod = product(l);
+            IAEItemStack probe = prod == null ? null : AEApi.instance().storage().createItemStack(prod);
+            if (probe != null) {
+                probe.setStackSize(1);
+            }
+            if (probe != null && com.saae.util.CraftCheckSA.isInAnyCpu(cg, probe)) {
+                cpuMissingTicks[l] = 0;
+            } else if (++cpuMissingTicks[l] >= 2) {
+                cancelOrderInternal(g, storage, l, false);
+            }
+        }
+    }
+
+    /** Cancels a CPU order on line `line` (also canceling any direct AE2 CPU job for that product). */
+    public void cancelOrder(int line) {
+        if (!active() || line < 0 || line >= LINES) {
+            return;
+        }
+        IStorageGrid storage = grid() == null ? null : (IStorageGrid) grid().getCache(IStorageGrid.class);
+        cancelOrderInternal(group(), storage, line, true);
+    }
+
+    private void cancelOrderInternal(Group g, IStorageGrid storage, int line, boolean alsoCancelCpu) {
+        if (alsoCancelCpu && grid() != null) {
+            appeng.api.networking.crafting.ICraftingGrid cg =
+                    (appeng.api.networking.crafting.ICraftingGrid) grid().getCache(appeng.api.networking.crafting.ICraftingGrid.class);
+            ItemStack prod = product(line);
+            IAEItemStack probe = prod == null ? null : AEApi.instance().storage().createItemStack(prod);
+            if (probe != null) {
+                probe.setStackSize(1);
+                com.saae.util.CraftCheckSA.cancelDirectCpuJob(cg, probe);
+            }
+        }
+        g.orders[line] = 0;
+        cpuMissingTicks[line] = 0;
+        for (Member m : g.members) {
+            Lot lot = m.lots[line];
+            if (lot != null && lot.cpu) {
+                TileFactoryGatewaySA t = reachable(m);
+                if (t != null) {
+                    int local = line - m.offset;
+                    FactoryMEJobsSC j = jobs(t);
+                    if (storage != null && lot.id.equals(j.ticket(local))) {
+                        int ready = j.produced(local) - lot.sent;
+                        if (ready > 0) {
+                            deliver(storage, line, ready, false);
+                        }
+                    }
+                    try {
+                        j.cancel(m.key, local, lot.id);
+                    } catch (NoSuchMethodError ignored) {
+                    }
+                }
+                m.lots[line] = null;
+            }
+        }
+        FactoryGroupsSA.get().markDirty();
     }
 
     private long fluidStockMb(IStorageGrid storage, String fluidName) {
