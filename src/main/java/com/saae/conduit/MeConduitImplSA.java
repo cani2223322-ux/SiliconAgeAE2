@@ -1,7 +1,11 @@
 package com.saae.conduit;
 
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
 
 import com.saae.ReferenceSAAE;
 import com.saae.init.ModSAAE;
@@ -11,6 +15,7 @@ import com.sc.conduit.MeConduitBridgeSC;
 import com.sc.tileentity.TileEntityConduitBundleSC;
 
 import appeng.api.AEApi;
+import appeng.api.exceptions.FailedConnection;
 import appeng.api.networking.GridFlags;
 import appeng.api.networking.GridNotification;
 import appeng.api.networking.IGrid;
@@ -21,6 +26,7 @@ import appeng.api.networking.IGridNode;
 import appeng.api.networking.energy.IEnergyGrid;
 import appeng.api.networking.events.MENetworkSecurityChange;
 import appeng.api.networking.security.ISecurityGrid;
+import appeng.api.parts.IPart;
 import appeng.api.parts.IPartHost;
 import appeng.api.util.AECableType;
 import appeng.api.util.AEColor;
@@ -32,6 +38,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.IIcon;
+import net.minecraft.world.World;
 import net.minecraftforge.client.event.TextureStitchEvent;
 import net.minecraftforge.common.util.ForgeDirection;
 
@@ -39,6 +46,11 @@ import net.minecraftforge.common.util.ForgeDirection;
  * Runtime AE2 implementation of SiliconAge's MeConduitBridgeSC.
  * Provides a 32-channel (DENSE_CAPACITY) smart cable inside TileEntityConduitBundleSC with full
  * 17-colour AE2 isolation (Fluix + 16 dyes) and live channel indicator sync.
+ *
+ * Additionally this cable virtually connects itself to single AE2/ExtraCells2 parts (import/export
+ * buses, fluid buses, storage buses, terminals, panels, ...) that live inside a "bare" IPartHost
+ * (a cable bus block without a central AE2 cable). In that case AE2 has nothing to connect to, so
+ * the conduit creates the IGridConnection to every part node itself and keeps it in sync.
  */
 public final class MeConduitImplSA extends MeConduitBridgeSC {
 
@@ -65,6 +77,39 @@ public final class MeConduitImplSA extends MeConduitBridgeSC {
     private static WeakReference<IGrid> lastSecGrid = new WeakReference<IGrid>(null);
     private static long lastSecTick = Long.MIN_VALUE;
 
+    /**
+     * A cable bus block is "bare" when it carries parts but no central AE2 cable, and the side that
+     * faces our conduit is free (no panel/terminal glued onto our cable). Only for such hosts AE2
+     * cannot build a connection by itself, so we have to do it.
+     */
+    public static boolean hasBareParts(IPartHost ph, ForgeDirection opp) {
+        if (ph == null || opp == null || opp == ForgeDirection.UNKNOWN) {
+            return false;
+        }
+        try {
+            // Slot UNKNOWN (ordinal 6) holds the central AE2 cable: if it exists, AE2 connects normally.
+            if (ph.getPart(ForgeDirection.UNKNOWN) != null) {
+                return false;
+            }
+            // Something is mounted on the face pointing at our conduit - it would block/duplicate the link.
+            if (ph.getPart(opp) != null) {
+                return false;
+            }
+            for (ForgeDirection s : ForgeDirection.VALID_DIRECTIONS) {
+                if (s == opp) {
+                    continue;
+                }
+                if (ph.getPart(s) != null) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+            // Any broken foreign host implementation is simply treated as "not bare".
+            return false;
+        }
+        return false;
+    }
+
     private static final class NodeHandle implements IGridBlock {
         final TileEntityConduitBundleSC bundle;
         int color;
@@ -73,6 +118,8 @@ public final class MeConduitImplSA extends MeConduitBridgeSC {
         boolean needsUpdate;
         boolean updating;
         boolean securityRefreshed;
+        /** Virtual connections we own: part node -> connection between our node and that part node. */
+        final Map<IGridNode, IGridConnection> partLinks = new HashMap<IGridNode, IGridConnection>();
 
         NodeHandle(TileEntityConduitBundleSC bundle, int color) {
             this.bundle = bundle;
@@ -87,6 +134,10 @@ public final class MeConduitImplSA extends MeConduitBridgeSC {
             needsUpdate = false;
             try {
                 node.updateState();
+                // Only ever sync here (under updating == true, after updateState()) or from tickNode().
+                // Calling it from createNode() re-enters neighbour.getGridNode() -> createNode() and
+                // causes a StackOverflowError on chunk load with adjacent ME bundles / cable buses.
+                syncPartLinks();
                 refreshStatus();
                 if (!securityRefreshed) {
                     IGrid g = node.getGrid();
@@ -103,6 +154,147 @@ public final class MeConduitImplSA extends MeConduitBridgeSC {
                 }
             } finally {
                 updating = false;
+            }
+        }
+
+        /** True when the given connection object is really part of our node's connection set. */
+        private boolean inNodeConnections(IGridConnection conn) {
+            if (node == null || conn == null) {
+                return false;
+            }
+            try {
+                for (IGridConnection c : node.getConnections()) {
+                    if (c == conn) {
+                        return true;
+                    }
+                }
+            } catch (Throwable ignored) {
+                // Cannot inspect the grid: be conservative and keep the link around.
+                return true;
+            }
+            return false;
+        }
+
+        /** Returns an already existing direct connection between our node and the given node, or null. */
+        private IGridConnection findDirectLink(IGridNode other) {
+            if (node == null || other == null) {
+                return null;
+            }
+            try {
+                for (IGridConnection c : node.getConnections()) {
+                    if (c != null && c.getOtherSide(node) == other) {
+                        return c;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            return null;
+        }
+
+        /**
+         * Keeps the virtual connections to the parts of neighbouring "bare" IPartHost blocks in sync.
+         * Never call this from createNode(), only from safeUpdate()/tickNode().
+         */
+        void syncPartLinks() {
+            World w = bundle.getWorldObj();
+            if (node == null || w == null || w.isRemote) {
+                return;
+            }
+            boolean changed = false;
+            HashSet<IGridNode> wanted = new HashSet<IGridNode>();
+
+            if (bundle.has(ConduitKind.ME)) {
+                AEColor myColor = aeColorOf(color);
+                for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
+                    if (!bundle.open(ConduitKind.ME, dir)) {
+                        continue;
+                    }
+                    int nx = bundle.xCoord + dir.offsetX;
+                    int ny = bundle.yCoord + dir.offsetY;
+                    int nz = bundle.zCoord + dir.offsetZ;
+                    if (ny < 0 || ny > 255 || !w.blockExists(nx, ny, nz)) {
+                        continue; // never force-load a neighbouring chunk from here
+                    }
+                    try {
+                        TileEntity other = w.getTileEntity(nx, ny, nz);
+                        if (!(other instanceof IPartHost)) {
+                            continue;
+                        }
+                        IPartHost ph = (IPartHost) other;
+                        ForgeDirection opp = dir.getOpposite();
+                        if (!hasBareParts(ph, opp)) {
+                            continue;
+                        }
+                        AEColor hostColor = ph.getColor();
+                        if (hostColor == null || !myColor.matches(hostColor)) {
+                            continue;
+                        }
+                        for (ForgeDirection s : ForgeDirection.VALID_DIRECTIONS) {
+                            if (s == opp) {
+                                continue;
+                            }
+                            IPart p = ph.getPart(s);
+                            if (p == null) {
+                                continue;
+                            }
+                            IGridNode pn = p.getGridNode();
+                            if (pn == null || pn == node) {
+                                continue;
+                            }
+                            wanted.add(pn);
+                        }
+                    } catch (Throwable ignored) {
+                        // A broken/alien part must never break the conduit tick.
+                    }
+                }
+            }
+
+            // 1) drop links that are no longer wanted or whose connection vanished from the grid.
+            ArrayList<IGridNode> drop = new ArrayList<IGridNode>();
+            for (Map.Entry<IGridNode, IGridConnection> e : partLinks.entrySet()) {
+                IGridNode pn = e.getKey();
+                if (pn == null || !wanted.contains(pn) || !inNodeConnections(e.getValue())) {
+                    drop.add(pn);
+                }
+            }
+            for (int i = 0; i < drop.size(); i++) {
+                IGridNode pn = drop.get(i);
+                IGridConnection conn = partLinks.remove(pn);
+                if (conn != null) {
+                    try {
+                        conn.destroy();
+                    } catch (Throwable ignored) {
+                    }
+                }
+                changed = true;
+            }
+
+            // 2) create the missing links.
+            for (IGridNode pn : wanted) {
+                if (pn == null || pn == node || partLinks.containsKey(pn)) {
+                    continue;
+                }
+                if (findDirectLink(pn) != null) {
+                    continue; // AE2 (or somebody else) already linked us directly
+                }
+                try {
+                    IGridConnection nc = AEApi.instance().createGridConnection(node, pn);
+                    if (nc != null) {
+                        partLinks.put(pn, nc);
+                        changed = true;
+                    }
+                } catch (FailedConnection fc) {
+                    // The grid refused the link for now - retry on the next sync.
+                } catch (Throwable ignored) {
+                }
+            }
+
+            if (changed) {
+                refreshStatus();
+                try {
+                    w.markBlockForUpdate(bundle.xCoord, bundle.yCoord, bundle.zCoord);
+                } catch (Throwable ignored) {
+                }
             }
         }
 
@@ -230,6 +422,20 @@ public final class MeConduitImplSA extends MeConduitBridgeSC {
     public void destroyNode(Object handle) {
         if (handle instanceof NodeHandle) {
             NodeHandle h = (NodeHandle) handle;
+            if (!h.partLinks.isEmpty()) {
+                ArrayList<IGridConnection> conns = new ArrayList<IGridConnection>(h.partLinks.values());
+                h.partLinks.clear();
+                for (int i = 0; i < conns.size(); i++) {
+                    IGridConnection c = conns.get(i);
+                    if (c == null) {
+                        continue;
+                    }
+                    try {
+                        c.destroy();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
             if (h.node != null) {
                 h.node.destroy();
                 h.node = null;
@@ -257,6 +463,9 @@ public final class MeConduitImplSA extends MeConduitBridgeSC {
             }
             if (++h.tickDiv >= 10) {
                 h.tickDiv = 0;
+                if (!h.updating && h.node != null) {
+                    h.syncPartLinks();
+                }
                 h.refreshStatus();
             }
         }
@@ -274,15 +483,25 @@ public final class MeConduitImplSA extends MeConduitBridgeSC {
 
     @Override
     public boolean connectsToBlock(TileEntityConduitBundleSC bundle, TileEntity other, ForgeDirection dir, int color) {
-        if (!(other instanceof IGridHost)) {
+        if (!(other instanceof IGridHost) || dir == null) {
             return false;
         }
         IGridHost host = (IGridHost) other;
         ForgeDirection opp = dir.getOpposite();
         if (other instanceof IPartHost) {
             IPartHost ph = (IPartHost) other;
-            if (!aeColorOf(color).matches(ph.getColor())) {
+            AEColor hostColor;
+            try {
+                hostColor = ph.getColor();
+            } catch (Throwable ignored) {
+                hostColor = null;
+            }
+            if (hostColor == null || !aeColorOf(color).matches(hostColor)) {
                 return false;
+            }
+            // A cable bus without a central AE2 cable but with parts: we connect to the parts directly.
+            if (hasBareParts(ph, opp)) {
+                return true;
             }
         }
         AECableType type = host.getCableConnectionType(opp);
