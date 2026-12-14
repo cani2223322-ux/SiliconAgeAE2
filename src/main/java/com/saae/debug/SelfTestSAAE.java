@@ -1034,6 +1034,60 @@ public final class SelfTestSAAE {
         check(com.saae.pattern.CoreRecipesSA.types().contains(com.sc.machine.MachineType.MATTER_COMPRESSOR)
                         && hasSmClot && hasCapsuleRec && brGw2.bridgeDrain && brGw2.bridgeGasMask == (0x3F ^ (1 << 2)),
                 "0.1.46 Matter Compressor encoder recipes (liquid SM clot + capsules) & Bridge gateway NBT round-trip");
+
+        // 0.1.47 checks: Matter Compressor auto mode-switch predicates (liquid/capsule need & busy guards)
+        FluidPatternData liqData = null, capData = null, nonCompData = null;
+        for (com.sc.machine.MachineRecipe r : compRecs) {
+            FluidPatternData pd = com.saae.pattern.CoreRecipesSA.pattern(r, 1);
+            if (pd == null || pd.outputs.isEmpty()) continue;
+            if (liqData == null && com.saae.item.ItemFluidDropSA.fluidOf(pd.outputs.get(0)) == com.sc.init.ModFluids.singularMatter
+                    && !pd.inputs.isEmpty() && com.sc.item.ItemSingularClotSC.isClot(pd.inputs.get(0))) {
+                liqData = pd;
+            }
+            if (capData == null && capSample != null && capSample.isItemEqual(pd.outputs.get(0))) {
+                capData = pd;
+            }
+        }
+        List<com.sc.machine.MachineRecipe> crushRecs = com.saae.pattern.CoreRecipesSA.recipes(com.sc.machine.MachineType.CRUSHER);
+        if (!crushRecs.isEmpty()) {
+            nonCompData = com.saae.pattern.CoreRecipesSA.pattern(crushRecs.get(0), 1);
+        }
+        ItemStack liqPatStack = new ItemStack(ModSAAE.fluidPattern, 1);
+        ItemStack capPatStack = new ItemStack(ModSAAE.fluidPattern, 1);
+        ItemStack nonCompStack = new ItemStack(ModSAAE.fluidPattern, 1);
+        if (liqData != null) liqData.write(liqPatStack);
+        if (capData != null) capData.write(capPatStack);
+        if (nonCompData != null) nonCompData.write(nonCompStack);
+        int needLiq = liqData == null ? 0 : TilePatternInterfaceSA.compressorLiquidNeed(new com.saae.pattern.FluidPatternDetails(liqPatStack, liqData));
+        int needCap = capData == null ? 0 : TilePatternInterfaceSA.compressorLiquidNeed(new com.saae.pattern.FluidPatternDetails(capPatStack, capData));
+        int needOther = nonCompData == null ? -99 : TilePatternInterfaceSA.compressorLiquidNeed(new com.saae.pattern.FluidPatternDetails(nonCompStack, nonCompData));
+        com.sc.tileentity.TileEntityMachineSC comp = new com.sc.tileentity.TileEntityMachineSC();
+        comp.setMachineType(com.sc.machine.MachineType.MATTER_COMPRESSOR);
+        comp.setPowerOn(false);
+        boolean swOff = TilePatternInterfaceSA.canSwitchCompressor(comp, false);
+        comp.setPowerOn(true);
+        boolean swIdle = TilePatternInterfaceSA.canSwitchCompressor(comp, false);
+        boolean swSideBusy = TilePatternInterfaceSA.canSwitchCompressor(comp, true);
+        comp.setMatterForTest(50);
+        boolean swMatter = TilePatternInterfaceSA.canSwitchCompressor(comp, false);
+        comp.setMatterForTest(0);
+        if (comp.getOutputTankB() != null && com.sc.init.ModFluids.singularMatter != null) {
+            comp.getOutputTankB().fill(new FluidStack(com.sc.init.ModFluids.singularMatter, 100), true);
+        }
+        boolean swTank = TilePatternInterfaceSA.canSwitchCompressor(comp, false);
+        if (comp.getOutputTankB() != null) {
+            comp.getOutputTankB().drain(1000, true);
+        }
+        comp.setInventorySlotContents(0, new ItemStack(net.minecraft.init.Blocks.cobblestone, 1));
+        boolean swIn = TilePatternInterfaceSA.canSwitchCompressor(comp, false);
+        comp.setInventorySlotContents(0, null);
+        comp.setInventorySlotContents(com.sc.tileentity.TileEntityMachineSC.INPUT_SLOTS, capSample == null ? new ItemStack(Items.diamond, 1) : capSample.copy());
+        boolean swOut = TilePatternInterfaceSA.canSwitchCompressor(comp, false);
+        comp.setInventorySlotContents(com.sc.tileentity.TileEntityMachineSC.INPUT_SLOTS, null);
+        boolean swClean = TilePatternInterfaceSA.canSwitchCompressor(comp, false);
+        check(needLiq == 1 && needCap == -1 && needOther == 0
+                        && !swOff && swIdle && !swSideBusy && !swMatter && !swTank && !swIn && !swOut && swClean,
+                "0.1.47 Matter Compressor auto mode-switch predicates (liquid/capsule need & busy guards)");
     }
 
     private static void insertion() {

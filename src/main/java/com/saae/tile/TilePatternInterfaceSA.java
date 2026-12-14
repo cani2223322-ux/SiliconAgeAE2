@@ -478,7 +478,8 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         List<ItemStack> reqTools = data == null ? java.util.Collections.<ItemStack>emptyList()
                 : com.saae.pattern.CoreRecipesSA.toolsFor(data);
         int runs = data == null ? 1 : Math.max(1, data.runs);
-        int target = target(fluids, table, reqTools, runs, data);
+        int wantCompLiquid = compressorLiquidNeed(pattern);   // +1 liquid matter mode, -1 capsule mode, 0 either
+        int target = target(fluids, table, reqTools, runs, data, wantCompLiquid);
         if (noMachine != (target < 0)) {
             noMachine = target < 0;
             markDirty();
@@ -1617,16 +1618,33 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
     }
 
     int target(List<FluidStack> fluids, InventoryCrafting table, List<ItemStack> reqTools, int runs, FluidPatternData data) {
+        return target(fluids, table, reqTools, runs, data, compressorLiquidNeed(data));
+    }
+
+    /**
+     * The neighbour the whole job goes to, -1 if there is none now.
+     *
+     * Pass 1: the least loaded neighbour that already takes the job (takes == true) - and a Matter Compressor
+     * only in the mode the pattern needs ((wantCompLiquid > 0) == isMatterLiquid()).
+     *
+     * Pass 2 (pass 1 found nothing and the pattern needs a Matter Compressor mode): an idle neighbour Matter
+     * Compressor in the opposite mode is flipped to the needed one. Whether it would then take the job is
+     * checked with the mode flipped and the old mode is ALWAYS put back before the candidate is weighed - the
+     * machine is only really switched once the final choice is made.
+     *
+     * @param wantCompLiquid compressorLiquidNeed(...): +1 liquid matter mode, -1 capsule mode, 0 either/any.
+     */
+    int target(List<FluidStack> fluids, InventoryCrafting table, List<ItemStack> reqTools, int runs,
+            FluidPatternData data, int wantCompLiquid) {
         int best = -1, bestLoad = Integer.MAX_VALUE;
-        int wantCompLiquid = compressorLiquidNeed(data);
-        for (int k = 0; k < 6; k++) {                         // the least loaded of those that take it; ties - in turn
+        for (int k = 0; k < 6; k++) {                         // pass 1: the least loaded of those that take it; ties - in turn
             int dir = (lastSide + 1 + k) % 6;
             ForgeDirection fd = ForgeDirection.getOrientation(dir);
             if (takes(fd, fluids, table)) {
                 com.sc.tileentity.TileEntityMachineSC m = machineAt(dir);
                 if (m != null && m.getMachineType() == com.sc.machine.MachineType.MATTER_COMPRESSOR && wantCompLiquid != 0) {
                     if ((wantCompLiquid > 0) != m.isMatterLiquid()) {
-                        continue;                             // liquid vs capsule mode mismatch
+                        continue;                             // liquid vs capsule mode mismatch: pass 2 may switch it
                     }
                 }
                 if (m != null && !reqTools.isEmpty() && !ensureToolsForJob(dir, m, reqTools, runs)) {
@@ -1648,24 +1666,172 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
                 }
             }
         }
+        if (best < 0 && wantCompLiquid != 0) {                // pass 2: flip an idle Matter Compressor to the mode
+            int switched = -1, switchLoad = Integer.MAX_VALUE;
+            boolean needLiquid = wantCompLiquid > 0;
+            for (int k = 0; k < 6; k++) {
+                int dir = (lastSide + 1 + k) % 6;
+                ForgeDirection fd = ForgeDirection.getOrientation(dir);
+                com.sc.tileentity.TileEntityMachineSC m = machineAt(dir);
+                if (m == null || m.getMachineType() != com.sc.machine.MachineType.MATTER_COMPRESSOR
+                        || m.isMatterLiquid() == needLiquid) {
+                    continue;                                 // not a compressor, or already in the mode the pattern needs
+                }
+                if (!canSwitchCompressor(m, sideBusy(dir))) {
+                    continue;                                 // mid-run, fed, full or still owing something on this side
+                }
+                boolean was = m.isMatterLiquid();
+                boolean wouldTake;
+                m.setMatterLiquid(needLiquid);                // try the needed mode on: the machine refuses e.g.
+                try {                                         // ItemSingularClotSC in capsule mode, so takes() is only
+                    wouldTake = takes(fd, fluids, table);     // truthful in the mode it would actually run in
+                } catch (Throwable t) {
+                    wouldTake = false;
+                } finally {
+                    m.setMatterLiquid(was);                   // always back: this candidate may still lose the tie
+                }
+                if (!wouldTake) {
+                    continue;
+                }
+                if (!reqTools.isEmpty() && !ensureToolsForJob(dir, m, reqTools, runs)) {
+                    continue;
+                }
+                int load = load(dir);
+                if (load < switchLoad) {
+                    switched = dir;
+                    switchLoad = load;
+                }
+            }
+            if (switched >= 0) {
+                com.sc.tileentity.TileEntityMachineSC m = machineAt(switched);
+                if (m != null && m.getMachineType() == com.sc.machine.MachineType.MATTER_COMPRESSOR
+                        && m.isMatterLiquid() != needLiquid && canSwitchCompressor(m, sideBusy(switched))) {
+                    m.setMatterLiquid(needLiquid);            // the winner is switched for real
+                    m.markDirty();
+                    if (worldObj != null && !worldObj.isRemote) {
+                        worldObj.markBlockForUpdate(m.xCoord, m.yCoord, m.zCoord);
+                    }
+                    best = switched;
+                }
+            }
+        }
         if (best >= 0) {
             lastSide = best;
         }
         return best;
     }
 
-    /** +1 if pattern outputs fluid drop (needs liquid mode), -1 if it outputs matter capsule (needs capsule mode), 0 otherwise. */
-    private static int compressorLiquidNeed(FluidPatternData data) {
+    /**
+     * True when the side may not be re-moded right now: its job is still in the buffer, runs/repeats are owed to
+     * the machine there, or outputs / fluids / scrap of earlier jobs are still expected from it.
+     */
+    private boolean sideBusy(int dir) {
+        if (sendTo == dir && isBusy()) {
+            return true;
+        }
+        if (load(dir) > 0) {
+            return true;
+        }
+        return !expected.get(dir).isEmpty() || !expectedFluids.get(dir).isEmpty() || scrapOwed[dir] > 0;
+    }
+
+    /**
+     * True when the Matter Compressor on this side may be flipped between liquid and capsule mode right now:
+     * powered, idle (no matter in process), nothing in its input or output slots, its liquid output tank empty
+     * and nothing else going on with that side of the interface.
+     */
+    public static boolean canSwitchCompressor(com.sc.tileentity.TileEntityMachineSC m, boolean sideBusy) {
+        return m != null
+                && m.getMachineType() == com.sc.machine.MachineType.MATTER_COMPRESSOR
+                && m.isPowerOn()
+                && !sideBusy
+                && m.getMatter() == 0
+                && !hasInputItems(m)
+                && !hasOutputItems(m)
+                && (m.getOutputTankB() == null || m.getOutputTankB().getFluidAmount() == 0);
+    }
+
+    /** Anything in the machine's output slots (INPUT_SLOTS .. INPUT_SLOTS + OUTPUT_SLOTS - 1, never the upgrade slots). */
+    public static boolean hasOutputItems(com.sc.tileentity.TileEntityMachineSC m) {
+        if (m == null) {
+            return false;
+        }
+        int from = com.sc.tileentity.TileEntityMachineSC.INPUT_SLOTS;
+        int to = from + com.sc.tileentity.TileEntityMachineSC.OUTPUT_SLOTS;
+        int size = m.getSizeInventory();
+        for (int s = from; s < to && s < size; s++) {
+            ItemStack st = m.getStackInSlot(s);
+            if (st != null && st.stackSize > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * +1 if the pattern outputs a fluid drop (Matter Compressor in liquid matter mode), -1 if it outputs a
+     * compressed matter capsule (capsule mode), 0 otherwise (any machine / either mode). Works for our own
+     * Fluid Patterns (through their FluidPatternData) and for plain AE2 patterns (through the condensed outputs).
+     */
+    public static int compressorLiquidNeed(ICraftingPatternDetails details) {
+        if (details == null) {
+            return 0;
+        }
+        if (details instanceof FluidPatternDetails) {
+            return compressorLiquidNeed(((FluidPatternDetails) details).data);
+        }
+        IAEItemStack[] outs;
+        try {
+            outs = details.getCondensedOutputs();
+        } catch (Throwable t) {
+            return 0;
+        }
+        if (outs == null) {
+            return 0;
+        }
+        ItemStack cap = capsuleStack();
+        for (IAEItemStack a : outs) {
+            int need = compressorLiquidNeedOf(a == null ? null : a.getItemStack(), cap);
+            if (need != 0) {
+                return need;
+            }
+        }
+        return 0;
+    }
+
+    /** +1 if the pattern outputs fluid drop (needs liquid mode), -1 if it outputs matter capsule (needs capsule mode), 0 otherwise. */
+    public static int compressorLiquidNeed(FluidPatternData data) {
         if (data == null || data.outputs == null) {
             return 0;
         }
-        ItemStack cap = com.sc.tileentity.TileEntityMachineSC.capsuleStack();
+        ItemStack cap = capsuleStack();
         for (ItemStack o : data.outputs) {
-            if (o == null) continue;
-            if (ItemFluidDropSA.fluidOf(o) != null) return 1;
-            if (cap != null && cap.isItemEqual(o)) return -1;
+            int need = compressorLiquidNeedOf(o, cap);
+            if (need != 0) {
+                return need;
+            }
         }
         return 0;
+    }
+
+    /** One output stack: +1 a fluid drop, -1 a compressed matter capsule, 0 anything else. */
+    private static int compressorLiquidNeedOf(ItemStack o, ItemStack cap) {
+        if (o == null) {
+            return 0;
+        }
+        if (ItemFluidDropSA.fluidOf(o) != null) {
+            return 1;
+        }
+        return cap != null && cap.isItemEqual(o) ? -1 : 0;
+    }
+
+    /** The core's capsule stack, null when the core is not there (or has none). */
+    private static ItemStack capsuleStack() {
+        try {
+            return com.sc.tileentity.TileEntityMachineSC.capsuleStack();
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     /** The side the last job went to (the next tie goes past it). */
