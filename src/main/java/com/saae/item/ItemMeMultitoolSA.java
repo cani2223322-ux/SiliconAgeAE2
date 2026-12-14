@@ -942,6 +942,9 @@ public class ItemMeMultitoolSA extends ItemMeWrenchBaseSA implements ic2.api.ite
 
         @Override
         public void chargeFromArmor(ItemStack stack, EntityLivingBase entity) {
+            if (ic2.api.item.ElectricItem.rawManager != null && ic2.api.item.ElectricItem.rawManager != this) {
+                ic2.api.item.ElectricItem.rawManager.chargeFromArmor(stack, entity);
+            }
         }
 
         @Override
