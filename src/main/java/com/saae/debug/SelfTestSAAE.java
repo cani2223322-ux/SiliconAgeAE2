@@ -932,6 +932,38 @@ public final class SelfTestSAAE {
             allRec &= compRec[i] && cellRec[i] >= 2;
         }
         check(allRec, "Fluid cell recipes registered: housing, all 6 components, and 2 assembly paths (shapeless + shaped) per cell");
+
+        // 0.1.39 checks: Rolling Machine tool requirement (alFoil -> MOLD_PLATE), isOwnOutput recursion guard
+        List<com.sc.machine.MachineRecipe> rollRecs = com.saae.pattern.CoreRecipesSA.recipes(com.sc.machine.MachineType.ROLLING_MACHINE);
+        FluidPatternData foilPat = null;
+        for (com.sc.machine.MachineRecipe r : rollRecs) {
+            FluidPatternData cand = com.saae.pattern.CoreRecipesSA.pattern(r, 1);
+            if (cand != null && !cand.outputs.isEmpty() && cand.outputs.get(0).getItem() == com.sc.init.ModItems.alFoil) {
+                foilPat = cand;
+                break;
+            }
+        }
+        List<ItemStack> foilTools = foilPat == null ? java.util.Collections.<ItemStack>emptyList()
+                : com.saae.pattern.CoreRecipesSA.toolsFor(foilPat);
+        TilePatternInterfaceSA piGuard = new TilePatternInterfaceSA();
+        ItemStack fpItem = new ItemStack(ModSAAE.fluidPattern, 1);
+        if (foilPat != null) {
+            foilPat.write(fpItem);
+            piGuard.setInventorySlotContents(0, fpItem);
+        }
+        boolean ownCheck = false;
+        try {
+            java.lang.reflect.Method ownM = TilePatternInterfaceSA.class.getDeclaredMethod("isOwnOutput", ItemStack.class);
+            ownM.setAccessible(true);
+            ownCheck = Boolean.TRUE.equals(ownM.invoke(piGuard, new ItemStack(com.sc.init.ModItems.alFoil)))
+                    && Boolean.FALSE.equals(ownM.invoke(piGuard, new ItemStack(Items.diamond)));
+        } catch (Throwable t) {
+            ownCheck = false;
+        }
+        check(foilPat != null && foilTools.size() == 1
+                        && foilTools.get(0).getItem() instanceof com.sc.item.ItemToolSC
+                        && ownCheck && !piGuard.hasActiveTools(),
+                "0.1.39 pattern interface guards: alFoil pattern requires MOLD_PLATE tool, isOwnOutput blocks self-recursion");
     }
 
     private static void insertion() {

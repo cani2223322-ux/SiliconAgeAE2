@@ -220,14 +220,14 @@ public class PartPatternInterfaceSA
 
     @Override
     public TickingRequest getTickingRequest(IGridNode gridNode) {
-        return new TickingRequest(5, 5, false, true);
+        return new TickingRequest(1, 5, false, true);
     }
 
     @Override
     public TickRateModulation tickingRequest(IGridNode gridNode, int ticksSinceLastCall) {
         syncLogic();
         logic.tickFromPart(gridNode, ticksSinceLastCall);
-        return TickRateModulation.SAME;
+        return logic.hasActiveTools() ? TickRateModulation.URGENT : TickRateModulation.SLOWER;
     }
 
     // ---------- IPart ----------

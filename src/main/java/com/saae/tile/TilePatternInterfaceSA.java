@@ -138,6 +138,12 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         if (!(sendItems.isEmpty() && sendFluids.isEmpty())) {
             pushOut();
         }
+        if (online()) {
+            pollRepeatJob(gridNode == null ? null : gridNode.getGrid());
+            if (hasActiveTools()) {
+                checkTools();
+            }
+        }
         partTickAccum += Math.max(1, ticksSinceLastCall);
         if (partTickAccum >= WATCH_EVERY) {
             partTickAccum = 0;
@@ -146,7 +152,9 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
             }
             if (online()) {
                 refreshTokens(gridNode == null ? null : gridNode.getGrid(), true);
-                checkTools();
+                if (!hasActiveTools()) {
+                    checkTools();
+                }
                 collect();
             }
         }
@@ -304,11 +312,16 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         if (worldObj.getTotalWorldTime() % PUSH_EVERY == 0 && !(sendItems.isEmpty() && sendFluids.isEmpty())) {
             pushOut();
         }
+        if (online()) {
+            pollRepeatJob(node.getGrid());
+            if (hasActiveTools()) {
+                checkTools();
+            } else if (worldObj.getTotalWorldTime() % WATCH_EVERY == 10) {
+                checkTools();
+            }
+        }
         if (worldObj.getTotalWorldTime() % WATCH_EVERY == 0 && (!watches.isEmpty() || !repeats.isEmpty())) {
             checkDefects();
-        }
-        if (worldObj.getTotalWorldTime() % WATCH_EVERY == 10 && online()) {
-            checkTools();
         }
         if (worldObj.getTotalWorldTime() % COLLECT_EVERY == 3 && online()) {
             collect();
@@ -460,8 +473,12 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         if (!(pattern instanceof FluidPatternDetails) || isBusy() || !online()) {
             return false;
         }
+        FluidPatternData data = ((FluidPatternDetails) pattern).data;
         List<FluidStack> fluids = ((FluidPatternDetails) pattern).fluids();
-        int target = target(fluids, table);
+        List<ItemStack> reqTools = data == null ? java.util.Collections.<ItemStack>emptyList()
+                : com.saae.pattern.CoreRecipesSA.toolsFor(data);
+        int runs = data == null ? 1 : Math.max(1, data.runs);
+        int target = target(fluids, table, reqTools, runs);
         if (noMachine != (target < 0)) {
             noMachine = target < 0;
             markDirty();
@@ -657,6 +674,24 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         if (sg == null) {
             return;
         }
+        pollRepeatJob(g);
+        // Do not push repeat ingredients into a machine that is switched off or missing its tool.
+        com.sc.tileentity.TileEntityMachineSC m = machineAt(r.dir);
+        if (m != null) {
+            if (!m.isPowerOn()) {
+                return;
+            }
+            if (tools[r.dir] != null) {
+                for (ItemStack t : tools[r.dir]) {
+                    if (toolIn(m, t) == null) {
+                        checkTools();
+                        if (toolIn(m, t) == null) {
+                            return;
+                        }
+                    }
+                }
+            }
+        }
         IMEMonitor<IAEItemStack> items = sg.getItemInventory();
         IMEMonitor<IAEFluidStack> fluids = sg.getFluidInventory();
         MachineSource src = actionSource();
@@ -674,6 +709,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
             markDirty();
         }
         if (!all) {
+            requestMissingForRepeats(g, items, fluids, src);
             return;
         }
         for (ItemStack s : r.items) {
@@ -699,6 +735,184 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         sendTo = r.dir;
         markDirty();
         pushOut();
+    }
+
+    static final int REPEAT_CRAFT_OK_COOLDOWN = 40;
+    static final int REPEAT_CRAFT_FAIL_COOLDOWN = 200;
+    private java.util.concurrent.Future<appeng.api.networking.crafting.ICraftingJob> repeatJob;
+    private String repeatJobKey;
+    private final java.util.Map<String, Long> repeatCraftCooldown = new java.util.HashMap<String, Long>();
+
+    private boolean isOwnOutput(ItemStack stack) {
+        if (stack == null) {
+            return false;
+        }
+        for (int i = 0; i < PATTERN_SLOTS; i++) {
+            FluidPatternData d = patterns[i] == null ? null : FluidPatternData.read(patterns[i]);
+            if (d == null) {
+                continue;
+            }
+            for (ItemStack out : d.outputs) {
+                if (out != null && out.isItemEqual(stack) && ItemStack.areItemStackTagsEqual(out, stack)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void pollRepeatJob(IGrid g) {
+        if (repeatJob == null || !repeatJob.isDone()) {
+            return;
+        }
+        long now = worldObj == null ? 0L : worldObj.getTotalWorldTime();
+        String key = repeatJobKey;
+        try {
+            appeng.api.networking.crafting.ICraftingJob job = repeatJob.get();
+            if (job != null && !job.isSimulation() && g != null) {
+                appeng.api.networking.crafting.ICraftingGrid cg = (appeng.api.networking.crafting.ICraftingGrid) g.getCache(
+                        appeng.api.networking.crafting.ICraftingGrid.class);
+                cg.submitJob(job, null, null, false, actionSource());
+                if (key != null) {
+                    repeatCraftCooldown.put(key, Long.valueOf(now + REPEAT_CRAFT_OK_COOLDOWN));
+                }
+            } else if (key != null) {
+                repeatCraftCooldown.put(key, Long.valueOf(now + REPEAT_CRAFT_FAIL_COOLDOWN));
+            }
+        } catch (Exception e) {
+            if (key != null) {
+                repeatCraftCooldown.put(key, Long.valueOf(now + REPEAT_CRAFT_FAIL_COOLDOWN));
+            }
+        }
+        repeatJob = null;
+        repeatJobKey = null;
+    }
+
+    /**
+     * When defect repeats are waiting for missing ingredients, asks AE2 autocrafting to craft the total
+     * shortfall (items or fluids via ItemFluidDropSA) if a recipe exists in the network.
+     */
+    private void requestMissingForRepeats(IGrid g, IMEMonitor<IAEItemStack> items, IMEMonitor<IAEFluidStack> fluids,
+            MachineSource src) {
+        if (g == null || worldObj == null || repeatJob != null || repeats.isEmpty()) {
+            return;
+        }
+        appeng.api.networking.crafting.ICraftingGrid cg = (appeng.api.networking.crafting.ICraftingGrid) g.getCache(
+                appeng.api.networking.crafting.ICraftingGrid.class);
+        if (cg == null) {
+            return;
+        }
+        long now = worldObj.getTotalWorldTime();
+
+        // Aggregate total items & fluids needed across all pending defect repeats
+        List<ItemStack> needItems = new ArrayList<ItemStack>();
+        List<FluidStack> needFluids = new ArrayList<FluidStack>();
+        for (Watch w : repeats) {
+            for (ItemStack s : w.items) {
+                if (s == null || s.stackSize <= 0) {
+                    continue;
+                }
+                boolean merged = false;
+                for (ItemStack e : needItems) {
+                    if (e.isItemEqual(s) && ItemStack.areItemStackTagsEqual(e, s)) {
+                        e.stackSize += s.stackSize;
+                        merged = true;
+                        break;
+                    }
+                }
+                if (!merged) {
+                    needItems.add(s.copy());
+                }
+            }
+            for (FluidStack f : w.fluids) {
+                if (f == null || f.getFluid() == null || f.amount <= 0) {
+                    continue;
+                }
+                boolean merged = false;
+                for (FluidStack e : needFluids) {
+                    if (e.isFluidEqual(f)) {
+                        e.amount += f.amount;
+                        merged = true;
+                        break;
+                    }
+                }
+                if (!merged) {
+                    needFluids.add(f.copy());
+                }
+            }
+        }
+
+        for (ItemStack need : needItems) {
+            if (isOwnOutput(need)) {
+                continue;
+            }
+            IAEItemStack probe = AEApi.instance().storage().createItemStack(need);
+            if (probe == null) {
+                continue;
+            }
+            IAEItemStack sim = items.extractItems(probe.copy(), Actionable.SIMULATE, src);
+            long have = sim == null ? 0L : sim.getStackSize();
+            long miss = need.stackSize - have;
+            if (miss <= 0L) {
+                continue;
+            }
+            String key = "I:" + net.minecraft.item.Item.getIdFromItem(need.getItem()) + ":" + need.getItemDamage();
+            Long until = repeatCraftCooldown.get(key);
+            if (until != null && now < until.longValue()) {
+                continue;
+            }
+            IAEItemStack req = probe.copy().setStackSize(miss);
+            if (cg.isRequesting(req) || cg.getCraftingFor(req, null, 0, worldObj).isEmpty()) {
+                continue;
+            }
+            repeatJobKey = key;
+            repeatJob = cg.beginCraftingJob(worldObj, g, src, req,
+                    new appeng.api.networking.crafting.ICraftingCallback() {
+                        @Override
+                        public void calculationComplete(appeng.api.networking.crafting.ICraftingJob job) {
+                        }
+                    });
+            return;
+        }
+
+        if (fluids == null) {
+            return;
+        }
+        for (FluidStack need : needFluids) {
+            IAEFluidStack probe = AEApi.instance().storage().createFluidStack(need);
+            if (probe == null) {
+                continue;
+            }
+            IAEFluidStack sim = fluids.extractItems(probe.copy(), Actionable.SIMULATE, src);
+            long have = sim == null ? 0L : sim.getStackSize();
+            long miss = need.amount - have;
+            if (miss <= 0L) {
+                continue;
+            }
+            String key = "F:" + need.getFluid().getName();
+            Long until = repeatCraftCooldown.get(key);
+            if (until != null && now < until.longValue()) {
+                continue;
+            }
+            long bucketsMb = ((miss + 999L) / 1000L) * 1000L;
+            ItemStack drop = ItemFluidDropSA.of(need.getFluid(), 1);
+            IAEItemStack req = AEApi.instance().storage().createItemStack(drop);
+            if (req == null) {
+                continue;
+            }
+            req.setStackSize(bucketsMb);
+            if (cg.isRequesting(req) || cg.getCraftingFor(req, null, 0, worldObj).isEmpty()) {
+                continue;
+            }
+            repeatJobKey = key;
+            repeatJob = cg.beginCraftingJob(worldObj, g, src, req,
+                    new appeng.api.networking.crafting.ICraftingCallback() {
+                        @Override
+                        public void calculationComplete(appeng.api.networking.crafting.ICraftingJob job) {
+                        }
+                    });
+            return;
+        }
     }
 
     // ---- collecting: what was ordered (and its defects' scrap) comes out of the machine into the network ----
@@ -1073,6 +1287,112 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         }
     }
 
+    /** True when any watched machine has active tool monitoring or a tool crafting job is in flight. */
+    public boolean hasActiveTools() {
+        if (toolJob != null) {
+            return true;
+        }
+        if (watches.isEmpty()) {
+            return false;
+        }
+        for (int dir = 0; dir < 6; dir++) {
+            if (tools[dir] != null && tools[dir].length > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int queuedRunsOn(int dir) {
+        int n = 0;
+        for (Watch w : watches) {
+            if (w.dir == dir) {
+                n += w.left;
+            }
+        }
+        for (Watch w : repeats) {
+            if (w.dir == dir) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private static ItemStack freshToolCopy(ItemStack t) {
+        ItemStack fresh = t.copy();
+        fresh.stackSize = 1;
+        if (fresh.getItemDamage() == net.minecraftforge.oredict.OreDictionary.WILDCARD_VALUE) {
+            fresh.setItemDamage(0);
+        }
+        return fresh;
+    }
+
+    /**
+     * Ensures that machine `m` on side `dir` currently holds every required tool from `reqTools` before
+     * accepting a job (prevents e.g. the Rolling Machine from pressing ingots into blocks when a plate mold
+     * breaks). If a tool is missing, tries to pull a fresh one from ME immediately; if none is in ME, requests
+     * autocrafting and refuses this side. Also caps queued runs to remaining tool durability when no spare
+     * tool is in ME yet.
+     */
+    private boolean ensureToolsForJob(int dir, com.sc.tileentity.TileEntityMachineSC m, List<ItemStack> reqTools, int runs) {
+        if (reqTools == null || reqTools.isEmpty()) {
+            return true;
+        }
+        IGridNode n = activeNode();
+        IGrid g = n == null ? null : n.getGrid();
+        IStorageGrid sg = g == null ? null : (IStorageGrid) g.getCache(IStorageGrid.class);
+        IMEMonitor<IAEItemStack> items = sg == null ? null : sg.getItemInventory();
+        MachineSource src = actionSource();
+        int queued = queuedRunsOn(dir);
+        for (ItemStack raw : reqTools) {
+            if (raw == null) {
+                continue;
+            }
+            ItemStack fresh = freshToolCopy(raw);
+            ItemStack in = toolIn(m, fresh);
+            if (in == null) {
+                if (items != null) {
+                    IAEItemStack got = items.extractItems(AEApi.instance().storage().createItemStack(fresh), Actionable.MODULATE, src);
+                    if (got != null && got.getStackSize() > 0) {
+                        ItemStack s = got.getItemStack();
+                        s.stackSize = (int) got.getStackSize();
+                        insert(m, ForgeDirection.getOrientation(dir).getOpposite(), s);
+                        if (s.stackSize > 0) {
+                            items.injectItems(AEApi.instance().storage().createItemStack(s), Actionable.MODULATE, src);
+                        }
+                        in = toolIn(m, fresh);
+                    }
+                }
+                if (in == null) {
+                    if (g != null) {
+                        int st = askCraft(g, fresh, src) ? TOOL_CRAFTING : TOOL_NONE;
+                        int wid = net.minecraft.item.Item.getIdFromItem(fresh.getItem());
+                        if (wid != toolWaitId || st != toolState) {
+                            toolWaitId = wid;
+                            toolState = st;
+                            markDirty();
+                        }
+                    }
+                    return false;
+                }
+            }
+            int max = in.getMaxDamage();
+            if (max > 0) {
+                int rem = Math.max(0, max - in.getItemDamage());
+                if (queued + runs > rem && !(queued == 0 && in.getItemDamage() == 0)) {
+                    long spareInMe = items == null ? 0L : inNetwork(items, fresh);
+                    if (spareInMe <= 0L) {
+                        if (g != null) {
+                            askCraft(g, fresh, src);
+                        }
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
     /** The machine's tool of this kind (any wear), null - none. */
     private static ItemStack toolIn(IInventory m, ItemStack t) {
         for (int i = 0; i < m.getSizeInventory(); i++) {
@@ -1202,11 +1522,29 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
      * (a simulated fill) and has a slot for every item. -1 if there is none.
      */
     int target(List<FluidStack> fluids, InventoryCrafting table) {
+        return target(fluids, table, java.util.Collections.<ItemStack>emptyList(), 1);
+    }
+
+    int target(List<FluidStack> fluids, InventoryCrafting table, List<ItemStack> reqTools, int runs) {
         int best = -1, bestLoad = Integer.MAX_VALUE;
         for (int k = 0; k < 6; k++) {                         // the least loaded of those that take it; ties - in turn
             int dir = (lastSide + 1 + k) % 6;
-            if (takes(ForgeDirection.getOrientation(dir), fluids, table)) {
+            ForgeDirection fd = ForgeDirection.getOrientation(dir);
+            if (takes(fd, fluids, table)) {
+                com.sc.tileentity.TileEntityMachineSC m = machineAt(dir);
+                if (m != null && !reqTools.isEmpty() && !ensureToolsForJob(dir, m, reqTools, runs)) {
+                    continue;
+                }
                 int load = load(dir);
+                if (m != null && !reqTools.isEmpty()) {
+                    int queued = queuedRunsOn(dir);
+                    for (ItemStack raw : reqTools) {
+                        ItemStack in = raw == null ? null : toolIn(m, raw);
+                        if (in != null && in.getMaxDamage() > 0 && queued + runs > Math.max(0, in.getMaxDamage() - in.getItemDamage())) {
+                            load += 50;                       // prefer machines whose current tool won't break mid-batch
+                        }
+                    }
+                }
                 if (load < bestLoad) {
                     best = dir;
                     bestLoad = load;
@@ -1243,6 +1581,10 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         TileEntity te = neighbour(d);
         if (te == null) {
             return false;
+        }
+        if (te instanceof com.sc.tileentity.TileEntityMachineSC
+                && !((com.sc.tileentity.TileEntityMachineSC) te).isPowerOn()) {
+            return false;                                     // never push jobs into a switched-off machine
         }
         ForgeDirection face = d.getOpposite();
         boolean ok = true;
