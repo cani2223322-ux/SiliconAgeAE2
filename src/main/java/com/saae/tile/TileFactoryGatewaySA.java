@@ -1212,7 +1212,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     }
 
     public void setOreExample(int slot, ItemStack sample) {
-        if (slot < 0 || slot >= oreFilter.length || sample != null && !TileEntityFactorySC.hasOrePrefix(sample, "ore")) {
+        if (slot < 0 || slot >= oreFilter.length || sample != null && !isOreFilterItem(sample)) {
             return;
         }
         oreFilter[slot] = sample == null ? null : sample.copy();
@@ -1222,9 +1222,14 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         markDirty();
     }
 
+    /** An item the ore list can hold: an ore of the ore dictionary ("ore*") or a crushed ore of the core ("crushed*"). */
+    public static boolean isOreFilterItem(ItemStack sample) {
+        return sample != null && (TileEntityFactorySC.hasOrePrefix(sample, "ore") || TileEntityFactorySC.hasOrePrefix(sample, "crushed"));
+    }
+
     /** Adds an ore to the first free cell (nothing if it is already there or the list is full); @return it was added. */
     public boolean addOreExample(ItemStack sample) {
-        if (sample == null || !TileEntityFactorySC.hasOrePrefix(sample, "ore")) {
+        if (!isOreFilterItem(sample)) {
             return false;
         }
         int free = -1;
@@ -1242,36 +1247,43 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         return true;
     }
 
-    /** The ores of the ore dictionary («ore*») the plant's ore line can process - for the gateway's drop-down list, at most `max`. */
+    /**
+     * The ores of the ore dictionary ("ore*") and the crushed ores of the core ("crushed*") the plant's ore line can
+     * process - for the gateway's drop-down list, at most `max`. Two passes: the ordinary ores first and only then the
+     * crushed ones, so a long ore dictionary never pushes the ordinary ores out of the list.
+     */
     public static List<ItemStack> oreCandidates(TileEntityFactorySC factory, int max) {
         List<ItemStack> out = new ArrayList<ItemStack>();
         if (factory == null || !factory.formed() && !(factory instanceof com.sc.tileentity.TileEntityFactoryAdvSC)) {
             return out;
         }
-        for (String name : net.minecraftforge.oredict.OreDictionary.getOreNames()) {
-            if (!name.startsWith("ore")) {
-                continue;
-            }
-            for (ItemStack s : net.minecraftforge.oredict.OreDictionary.getOres(name)) {
-                if (s == null || s.getItem() == null) {
+        String[] prefixes = new String[]{"ore", "crushed"};
+        for (int pass = 0; pass < prefixes.length; pass++) {
+            for (String name : net.minecraftforge.oredict.OreDictionary.getOreNames()) {
+                if (!name.startsWith(prefixes[pass])) {
                     continue;
                 }
-                ItemStack sample = s.copy();
-                sample.stackSize = 1;
-                if (sample.getItemDamage() == net.minecraftforge.oredict.OreDictionary.WILDCARD_VALUE) {
-                    sample.setItemDamage(0);
-                }
-                boolean seen = false;
-                for (ItemStack o : out) {
-                    if (o.isItemEqual(sample)) {
-                        seen = true;
-                        break;
+                for (ItemStack s : net.minecraftforge.oredict.OreDictionary.getOres(name)) {
+                    if (s == null || s.getItem() == null) {
+                        continue;
                     }
-                }
-                if (!seen && canProcess(factory, sample)) {
-                    out.add(sample);
-                    if (out.size() >= max) {
-                        return out;
+                    ItemStack sample = s.copy();
+                    sample.stackSize = 1;
+                    if (sample.getItemDamage() == net.minecraftforge.oredict.OreDictionary.WILDCARD_VALUE) {
+                        sample.setItemDamage(0);
+                    }
+                    boolean seen = false;
+                    for (ItemStack o : out) {
+                        if (o.isItemEqual(sample)) {
+                            seen = true;
+                            break;
+                        }
+                    }
+                    if (!seen && canProcess(factory, sample)) {
+                        out.add(sample);
+                        if (out.size() >= max) {
+                            return out;
+                        }
                     }
                 }
             }
@@ -1282,9 +1294,26 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     private static boolean canProcess(TileEntityFactorySC factory, ItemStack sample) {
         if (factory instanceof com.sc.tileentity.TileEntityFactoryAdvSC) {
             // The player can prepare the list while the plant is idle or still being assembled.
-            com.sc.machine.MachineRecipe recipe = com.sc.machine.RecipeRegistry.findMatch(
-                    com.sc.machine.MachineType.CRUSHER, new ItemStack[]{sample}, null, null);
-            return recipe != null && recipe.outputs.length > 0;
+            if (TileEntityFactorySC.hasOrePrefix(sample, "ore")) {
+                com.sc.machine.MachineRecipe recipe = com.sc.machine.RecipeRegistry.findMatch(
+                        com.sc.machine.MachineType.CRUSHER, new ItemStack[]{sample}, null, null);
+                return recipe != null && recipe.outputs.length > 0;
+            }
+            if (TileEntityFactorySC.hasOrePrefix(sample, "crushed")) {
+                com.sc.machine.MachineRecipe wash = com.sc.machine.RecipeRegistry.findMatch(
+                        com.sc.machine.MachineType.ORE_WASHER, new ItemStack[]{sample}, new FluidStack(FluidRegistry.WATER, 1000), null);
+                if (wash != null && wash.outputs.length > 0) {
+                    return true;
+                }
+                com.sc.machine.MachineRecipe spin = com.sc.machine.RecipeRegistry.findMatch(
+                        com.sc.machine.MachineType.CENTRIFUGE, new ItemStack[]{sample}, null, null);
+                if (spin != null && spin.outputs.length > 0) {
+                    return true;
+                }
+                ItemStack smelted = com.sc.tileentity.TileEntityMachineSC.smeltResult(sample);
+                return smelted != null && TileEntityFactorySC.hasOrePrefix(smelted, "ingot");
+            }
+            return false;
         }
         return ORE_PROCESS == null ? factory.meAcceptsOre(sample) : optionalFlag(ORE_PROCESS, factory, false, sample);
     }

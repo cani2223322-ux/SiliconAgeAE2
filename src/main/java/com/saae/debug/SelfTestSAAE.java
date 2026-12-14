@@ -1088,6 +1088,23 @@ public final class SelfTestSAAE {
         check(needLiq == 1 && needCap == -1 && needOther == 0
                         && !swOff && swIdle && !swSideBusy && !swMatter && !swTank && !swIn && !swOut && swClean,
                 "0.1.47 Matter Compressor auto mode-switch predicates (liquid/capsule need & busy guards)");
+
+        // 0.1.48 checks: ME Gateway ore filter accepts crushed & purified crushed ores (e.g. crushed lithium -> ingots)
+        com.saae.tile.TileFactoryGatewaySA crGw = new com.saae.tile.TileFactoryGatewaySA();
+        ItemStack crushedLi = com.sc.init.ModItems.crushedOre.stackOf(com.sc.util.Material.LITHIUM);
+        ItemStack purifiedLi = com.sc.init.ModItems.purifiedCrushedOre.stackOf(com.sc.util.Material.LITHIUM);
+        boolean addCr = crGw.addOreExample(crushedLi);
+        boolean addPur = crGw.addOreExample(purifiedLi);
+        boolean refStick = !crGw.addOreExample(new ItemStack(Items.stick));
+        boolean refCobble = !crGw.addOreExample(new ItemStack(net.minecraft.init.Blocks.cobblestone));
+        List<ItemStack> advCands = com.saae.tile.TileFactoryGatewaySA.oreCandidates(new com.sc.tileentity.TileEntityFactoryAdvSC(), 512);
+        boolean hasCrLiCand = false, hasPurLiCand = false;
+        for (ItemStack c : advCands) {
+            if (c != null && c.isItemEqual(crushedLi)) hasCrLiCand = true;
+            if (c != null && c.isItemEqual(purifiedLi)) hasPurLiCand = true;
+        }
+        check(addCr && addPur && refStick && refCobble && hasCrLiCand && hasPurLiCand,
+                "0.1.48 ME Gateway ore list accepts crushed/purified ores (lithium) and exposes them in oreCandidates");
     }
 
     private static void insertion() {
