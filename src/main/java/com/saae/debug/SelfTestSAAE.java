@@ -964,6 +964,25 @@ public final class SelfTestSAAE {
                         && foilTools.get(0).getItem() instanceof com.sc.item.ItemToolSC
                         && ownCheck && !piGuard.hasActiveTools(),
                 "0.1.39 pattern interface guards: alFoil pattern requires MOLD_PLATE tool, isOwnOutput blocks self-recursion");
+
+        // 0.1.40 CraftCheckSA link tracking helper
+        final boolean[] linkDone = {false};
+        appeng.api.networking.crafting.ICraftingLink fakeLink = new appeng.api.networking.crafting.ICraftingLink() {
+            @Override public boolean isCanceled() { return false; }
+            @Override public boolean isDone() { return linkDone[0]; }
+            @Override public void cancel() {}
+            @Override public boolean isStandalone() { return true; }
+            @Override public void writeToNBT(net.minecraft.nbt.NBTTagCompound tag) {}
+            @Override public String getCraftingID() { return "test"; }
+        };
+        java.util.Map<String, appeng.api.networking.crafting.ICraftingLink> lm =
+                new java.util.HashMap<String, appeng.api.networking.crafting.ICraftingLink>();
+        com.saae.util.CraftCheckSA.trackLink(lm, "k1", fakeLink);
+        boolean activeBefore = com.saae.util.CraftCheckSA.isLinkActive(lm, "k1");
+        linkDone[0] = true;
+        boolean activeAfter = com.saae.util.CraftCheckSA.isLinkActive(lm, "k1");
+        check(activeBefore && !activeAfter && lm.isEmpty() && !com.saae.util.CraftCheckSA.isInAnyCpu(null, null),
+                "0.1.40 CraftCheckSA tracks active ICraftingLink and auto-cleans finished links");
     }
 
     private static void insertion() {

@@ -742,6 +742,10 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
     private java.util.concurrent.Future<appeng.api.networking.crafting.ICraftingJob> repeatJob;
     private String repeatJobKey;
     private final java.util.Map<String, Long> repeatCraftCooldown = new java.util.HashMap<String, Long>();
+    private final java.util.Map<String, appeng.api.networking.crafting.ICraftingLink> repeatLinks =
+            new java.util.HashMap<String, appeng.api.networking.crafting.ICraftingLink>();
+    private final java.util.Map<String, appeng.api.networking.crafting.ICraftingLink> toolLinks =
+            new java.util.HashMap<String, appeng.api.networking.crafting.ICraftingLink>();
 
     private boolean isOwnOutput(ItemStack stack) {
         if (stack == null) {
@@ -772,8 +776,9 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
             if (job != null && !job.isSimulation() && g != null) {
                 appeng.api.networking.crafting.ICraftingGrid cg = (appeng.api.networking.crafting.ICraftingGrid) g.getCache(
                         appeng.api.networking.crafting.ICraftingGrid.class);
-                cg.submitJob(job, null, null, false, actionSource());
+                appeng.api.networking.crafting.ICraftingLink link = cg.submitJob(job, null, null, false, actionSource());
                 if (key != null) {
+                    com.saae.util.CraftCheckSA.trackLink(repeatLinks, key, link);
                     repeatCraftCooldown.put(key, Long.valueOf(now + REPEAT_CRAFT_OK_COOLDOWN));
                 }
             } else if (key != null) {
@@ -857,12 +862,15 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
                 continue;
             }
             String key = "I:" + net.minecraft.item.Item.getIdFromItem(need.getItem()) + ":" + need.getItemDamage();
+            if (com.saae.util.CraftCheckSA.isLinkActive(repeatLinks, key)) {
+                continue;
+            }
             Long until = repeatCraftCooldown.get(key);
             if (until != null && now < until.longValue()) {
                 continue;
             }
             IAEItemStack req = probe.copy().setStackSize(miss);
-            if (cg.isRequesting(req) || cg.getCraftingFor(req, null, 0, worldObj).isEmpty()) {
+            if (com.saae.util.CraftCheckSA.isInAnyCpu(cg, req) || cg.getCraftingFor(req, null, 0, worldObj).isEmpty()) {
                 continue;
             }
             repeatJobKey = key;
@@ -890,6 +898,9 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
                 continue;
             }
             String key = "F:" + need.getFluid().getName();
+            if (com.saae.util.CraftCheckSA.isLinkActive(repeatLinks, key)) {
+                continue;
+            }
             Long until = repeatCraftCooldown.get(key);
             if (until != null && now < until.longValue()) {
                 continue;
@@ -901,7 +912,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
                 continue;
             }
             req.setStackSize(bucketsMb);
-            if (cg.isRequesting(req) || cg.getCraftingFor(req, null, 0, worldObj).isEmpty()) {
+            if (com.saae.util.CraftCheckSA.isInAnyCpu(cg, req) || cg.getCraftingFor(req, null, 0, worldObj).isEmpty()) {
                 continue;
             }
             repeatJobKey = key;
@@ -1415,8 +1426,11 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
                 appeng.api.networking.crafting.ICraftingGrid.class);
         IAEItemStack a = AEApi.instance().storage().createItemStack(t);
         a.setStackSize(1);
+        String tKey = net.minecraft.item.Item.getIdFromItem(t.getItem()) + ":" + t.getItemDamage();
         boolean same = toolAsked != null && toolAsked.isItemEqual(t);
-        if (cg.isRequesting(a) || same && toolJob != null) {
+        if (com.saae.util.CraftCheckSA.isLinkActive(toolLinks, tKey)
+                || com.saae.util.CraftCheckSA.isInAnyCpu(cg, a)
+                || same && toolJob != null) {
             return true;
         }
         if (same && worldObj.getTotalWorldTime() - toolAskedAt < CRAFT_AGAIN) {
@@ -1444,8 +1458,13 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         try {
             appeng.api.networking.crafting.ICraftingJob job = toolJob.get();
             if (job != null && !job.isSimulation()) {
-                ((appeng.api.networking.crafting.ICraftingGrid) g.getCache(appeng.api.networking.crafting.ICraftingGrid.class))
-                        .submitJob(job, null, null, false, actionSource());
+                appeng.api.networking.crafting.ICraftingLink link =
+                        ((appeng.api.networking.crafting.ICraftingGrid) g.getCache(appeng.api.networking.crafting.ICraftingGrid.class))
+                                .submitJob(job, null, null, false, actionSource());
+                if (toolAsked != null) {
+                    com.saae.util.CraftCheckSA.trackLink(toolLinks,
+                            net.minecraft.item.Item.getIdFromItem(toolAsked.getItem()) + ":" + toolAsked.getItemDamage(), link);
+                }
             } else {
                 toolAskedAt = worldObj.getTotalWorldTime();    // can't be made now: asked again later
                 toolFailed = true;

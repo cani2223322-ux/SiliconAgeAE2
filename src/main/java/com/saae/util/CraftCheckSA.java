@@ -1,0 +1,78 @@
+package com.saae.util;
+
+import java.util.Map;
+
+import appeng.api.networking.crafting.CraftingItemList;
+import appeng.api.networking.crafting.ICraftingCPU;
+import appeng.api.networking.crafting.ICraftingGrid;
+import appeng.api.networking.crafting.ICraftingLink;
+import appeng.api.storage.data.IAEItemStack;
+import appeng.me.cluster.implementations.CraftingCPUCluster;
+
+/**
+ * Reliable AE2 crafting status checks.
+ *
+ * AE2's ICraftingGrid.isRequesting(what) only inspects CraftingCPUCluster.waitingFor (green "Crafting" items)
+ * and misses yellow "Scheduled" (PENDING) items waiting on intermediate sub-crafts, which caused gateways and
+ * pattern interfaces to spawn duplicate orders across every free CPU.
+ */
+public final class CraftCheckSA {
+
+    private CraftCheckSA() {
+    }
+
+    /** True if `what` is currently ACTIVE (green) or PENDING/Scheduled (yellow) in any busy CPU on the grid. */
+    public static boolean isInAnyCpu(ICraftingGrid cg, IAEItemStack what) {
+        if (cg == null || what == null) {
+            return false;
+        }
+        if (cg.isRequesting(what)) {
+            return true;
+        }
+        for (ICraftingCPU cpu : cg.getCpus()) {
+            if (cpu == null || !cpu.isBusy()) {
+                continue;
+            }
+            if (cpu instanceof CraftingCPUCluster) {
+                CraftingCPUCluster cluster = (CraftingCPUCluster) cpu;
+                try {
+                    IAEItemStack act = cluster.getItemStack(what, CraftingItemList.ACTIVE);
+                    if (act != null && act.getStackSize() > 0L) {
+                        return true;
+                    }
+                    IAEItemStack pend = cluster.getItemStack(what, CraftingItemList.PENDING);
+                    if (pend != null && pend.getStackSize() > 0L) {
+                        return true;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        return false;
+    }
+
+    /** True if a previously submitted ICraftingLink under `key` is still running (neither done nor canceled). */
+    public static boolean isLinkActive(Map<String, ICraftingLink> links, String key) {
+        if (links == null || key == null) {
+            return false;
+        }
+        ICraftingLink link = links.get(key);
+        if (link == null) {
+            return false;
+        }
+        if (link.isDone() || link.isCanceled()) {
+            links.remove(key);
+            return false;
+        }
+        return true;
+    }
+
+    public static void trackLink(Map<String, ICraftingLink> links, String key, ICraftingLink link) {
+        if (links == null || key == null || link == null) {
+            return;
+        }
+        if (!link.isDone() && !link.isCanceled()) {
+            links.put(key, link);
+        }
+    }
+}

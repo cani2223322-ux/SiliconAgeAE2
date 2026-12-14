@@ -552,7 +552,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         if (cg == null) {
             return false;
         }
-        return cg.isRequesting(req) || !cg.getCraftingFor(req, null, 0, worldObj).isEmpty();
+        return com.saae.util.CraftCheckSA.isInAnyCpu(cg, req) || !cg.getCraftingFor(req, null, 0, worldObj).isEmpty();
     }
 
     private void pollToolJob(IGrid g) {
@@ -565,7 +565,12 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
                 appeng.api.networking.crafting.ICraftingGrid cg =
                         (appeng.api.networking.crafting.ICraftingGrid) g.getCache(appeng.api.networking.crafting.ICraftingGrid.class);
                 if (cg != null) {
-                    cg.submitJob(job, null, null, false, new MachineSource(this));
+                    appeng.api.networking.crafting.ICraftingLink link =
+                            cg.submitJob(job, null, null, false, new MachineSource(this));
+                    if (toolAsked != null) {
+                        com.saae.util.CraftCheckSA.trackLink(toolLinks,
+                                net.minecraft.item.Item.getIdFromItem(toolAsked.getItem()) + ":" + toolAsked.getItemDamage(), link);
+                    }
                     toolSubmittedAt = worldObj.getTotalWorldTime();
                     toolFailed = false;
                 }
@@ -594,8 +599,11 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             return false;
         }
         req.setStackSize(1);
+        String tKey = net.minecraft.item.Item.getIdFromItem(sample.getItem()) + ":" + sample.getItemDamage();
         boolean same = toolAsked != null && toolAsked.isItemEqual(sample);
-        if (cg.isRequesting(req) || same && (toolJob != null || worldObj.getTotalWorldTime() - toolSubmittedAt < 40)) {
+        if (com.saae.util.CraftCheckSA.isLinkActive(toolLinks, tKey)
+                || com.saae.util.CraftCheckSA.isInAnyCpu(cg, req)
+                || same && (toolJob != null || worldObj.getTotalWorldTime() - toolSubmittedAt < 40)) {
             return true;
         }
         if (same && toolFailed && worldObj.getTotalWorldTime() - toolAskedAt < TOOL_CRAFT_AGAIN) {
@@ -703,6 +711,11 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         return false;
     }
 
+    private final java.util.Map<String, appeng.api.networking.crafting.ICraftingLink> toolLinks =
+            new java.util.HashMap<String, appeng.api.networking.crafting.ICraftingLink>();
+    private final java.util.Map<String, appeng.api.networking.crafting.ICraftingLink> supplyLinks =
+            new java.util.HashMap<String, appeng.api.networking.crafting.ICraftingLink>();
+
     private void pollSupplyJob(IGrid g) {
         if (supplyJob == null || !supplyJob.isDone()) {
             return;
@@ -714,8 +727,10 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
                 appeng.api.networking.crafting.ICraftingGrid cg =
                         (appeng.api.networking.crafting.ICraftingGrid) g.getCache(appeng.api.networking.crafting.ICraftingGrid.class);
                 if (cg != null) {
-                    cg.submitJob(job, null, null, false, new MachineSource(this));
+                    appeng.api.networking.crafting.ICraftingLink link =
+                            cg.submitJob(job, null, null, false, new MachineSource(this));
                     if (supplyAskedKey != null) {
+                        com.saae.util.CraftCheckSA.trackLink(supplyLinks, supplyAskedKey, link);
                         supplyCooldownUntil.put(supplyAskedKey, now + SUPPLY_COOLDOWN_OK);
                     }
                 }
@@ -736,6 +751,9 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         if (supplyJob != null || sample == null || amount <= 0) {
             return false;
         }
+        if (com.saae.util.CraftCheckSA.isLinkActive(supplyLinks, key)) {
+            return false;
+        }
         long now = worldObj == null ? 0L : worldObj.getTotalWorldTime();
         Long until = supplyCooldownUntil.get(key);
         if (until != null && now < until.longValue()) {
@@ -746,7 +764,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             return false;
         }
         probe.setStackSize(1);
-        if (cg.isRequesting(probe) || cg.getCraftingFor(probe, null, 0, worldObj).isEmpty()) {
+        if (com.saae.util.CraftCheckSA.isInAnyCpu(cg, probe) || cg.getCraftingFor(probe, null, 0, worldObj).isEmpty()) {
             return false;
         }
         IAEItemStack req = probe.copy();
