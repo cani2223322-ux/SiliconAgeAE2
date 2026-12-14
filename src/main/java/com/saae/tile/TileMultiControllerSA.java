@@ -211,7 +211,31 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
         if (t.hasLocalOrders())
             return "busy";
         FactoryGroupsSA d = FactoryGroupsSA.get();
-        if (d.forMember(t.gatewayId()) != null || !jobs(t).bind(t.gatewayId()))
+        if (d.forMember(t.gatewayId()) != null)
+            return "bound";
+        FactoryMEJobsSC j = jobs(t);
+        String oldMember = j.member();
+        if (!oldMember.isEmpty() && !oldMember.equals(t.gatewayId())) {
+            Group oldGroup = d.forMember(oldMember);
+            boolean canTakeOver = oldGroup == null;
+            if (!canTakeOver && oldGroup == group()) {
+                for (int i = oldGroup.members.size() - 1; i >= 0; i--) {
+                    Member oldM = oldGroup.members.get(i);
+                    if (oldMember.equals(oldM.key) && (oldM.detach || reachable(oldM) == null)) {
+                        oldGroup.members.remove(i);
+                        canTakeOver = true;
+                        break;
+                    }
+                }
+            }
+            if (canTakeOver) {
+                try {
+                    j.forceRelease();
+                } catch (NoSuchMethodError ignored) {
+                }
+            }
+        }
+        if (!j.bind(t.gatewayId()))
             return "bound";
         Member m = new Member();
         m.key = t.gatewayId(); m.offset=offset(t); m.lines=t.plant().meLines();
@@ -348,8 +372,14 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
         boolean[] outputBlocked = new boolean[LINES];
         for (Member m : new ArrayList<Member>(g.members)) {
             TileFactoryGatewaySA t = reachable(m);
-            if (t == null)
+            if (t == null) {
+                if (m.detach) {
+                    g.members.remove(m);
+                    patternsChanged = true;
+                    FactoryGroupsSA.get().markDirty();
+                }
                 continue;
+            }
             for (int l = 0; l < LINES; l++)
                 if (m.lots[l] != null)
                     settle(g, m, t, l, storage);
@@ -1082,18 +1112,49 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
     public void detach(String id) {
         if (active()) {
             Group g = group();
-            for (Member m : g.members)
+            for (int i = 0; i < g.members.size(); i++) {
+                Member m = g.members.get(i);
                 if (m.key.equals(id)) {
-                    m.detach = true;
+                    TileFactoryGatewaySA t = reachable(m);
+                    if (t == null) {
+                        // Offline or broken gateway: remove stale entry immediately so it never gets stuck in "Detaching"
+                        g.members.remove(i);
+                        patternsChanged = true;
+                        FactoryGroupsSA.get().markDirty();
+                        return;
+                    }
+                    if (m.detach) {
+                        // Second click on an already-detaching online gateway: force-cancel its active lots and detach now
+                        FactoryMEJobsSC j = jobs(t);
+                        for (int l = 0; l < LINES; l++) {
+                            if (m.lots[l] != null) {
+                                try {
+                                    j.cancel(m.key, l - m.offset, m.lots[l].id);
+                                } catch (NoSuchMethodError ignored) {
+                                }
+                                m.lots[l] = null;
+                            }
+                        }
+                        if (j.release(m.key)) {
+                            t.grouped(false);
+                            g.members.remove(i);
+                            patternsChanged = true;
+                        }
+                    } else {
+                        m.detach = true;
+                    }
                     FactoryGroupsSA.get().markDirty();
                     return;
                 }
-            for (DisposalTank d : g.disposals)
+            }
+            for (int i = 0; i < g.disposals.size(); i++) {
+                DisposalTank d = g.disposals.get(i);
                 if (d.key.equals(id)) {
-                    d.detach = true;
+                    g.disposals.remove(i);
                     FactoryGroupsSA.get().markDirty();
                     return;
                 }
+            }
         }
     }
 }
