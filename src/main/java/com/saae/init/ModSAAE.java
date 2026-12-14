@@ -251,12 +251,14 @@ public final class ModSAAE {
                 "PEP", "CTC", "DCD",
                 'P', proc, 'E', eng, 'C', comp1m, 'T', tankW, 'D', "dustGlowstone"));
 
-        // 3: 16M (Singular)
-        if (com.sc.init.ModItems.singularClot != null && com.sc.init.ModItems.singularCrumb != null) {
+        // 3: 16M (Exo / Superconductor)
+        Item nb3SnCoil = com.sc.init.ModItems.COMPONENTS.get("nb3SnCoil");
+        Item nb3SnPlate = com.sc.init.ModItems.COMPONENTS.get("nb3SnPlate");
+        if (nb3SnCoil != null && nb3SnPlate != null) {
             GameRegistry.addRecipe(new ShapedOreRecipe(comp16m,
                     "XSX", "CTC", "KCK",
-                    'X', exoProc, 'S', new ItemStack(com.sc.init.ModItems.singularClot),
-                    'C', comp4m, 'T', tankSc, 'K', new ItemStack(com.sc.init.ModItems.singularCrumb)));
+                    'X', exoProc, 'S', new ItemStack(nb3SnCoil),
+                    'C', comp4m, 'T', tankSc, 'K', new ItemStack(nb3SnPlate)));
         }
 
         // 4: MONO 16K (Titanium Mono)
