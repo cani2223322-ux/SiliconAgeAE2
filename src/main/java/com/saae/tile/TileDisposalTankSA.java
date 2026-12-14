@@ -34,13 +34,13 @@ import net.minecraftforge.fluids.FluidStack;
 
 /**
  * ME Disposal Tank tile entity: connects to an AE2 grid (1 channel), links to the ME Factory Multicontroller
- * via an AE2 memory card, and voids excess or ordered fluids/gases at up to 50,000 mB/s per tank.
+ * via an AE2 memory card, and voids excess or ordered fluids/gases at up to 200,000 mB/s per tank.
  */
 public class TileDisposalTankSA extends TileEntity implements IGridBlock, IGridHost, IActionHost {
 
-    /** Maximum disposal rate per active tank: 50,000 mB/s (2,500 mB/tick). */
-    public static final int RATE_PER_SECOND = 50000;
-    public static final int RATE_PER_4_TICKS = 10000;
+    /** Maximum disposal rate per active tank: 200,000 mB/s (200 B/s). */
+    public static final int RATE_PER_SECOND = 200000;
+    public static final int RATE_PER_4_TICKS = 40000;
     private static final double IDLE_POWER = 2.0;
     private static final double ACTIVE_POWER_PER_10K = 16.0;
 

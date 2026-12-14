@@ -165,6 +165,7 @@ public class FactoryGroupsSA extends WorldSavedData {
         final int[] keep = new int[LINES], orders = new int[LINES];
         final List<Member> members = new ArrayList<Member>();
         boolean disposalEnabled = true;
+        boolean disposalEven = true;
         final List<DisposalTank> disposals = new ArrayList<DisposalTank>();
         final List<DisposalRule> disposalRules = new ArrayList<DisposalRule>();
 
@@ -203,6 +204,7 @@ public class FactoryGroupsSA extends WorldSavedData {
             for (Member m : members) list.appendTag(m.save());
             n.setTag("members", list);
             n.setBoolean("disposalEnabled", disposalEnabled);
+            n.setBoolean("disposalEven", disposalEven);
             NBTTagList dList = new NBTTagList();
             for (DisposalTank d : disposals) dList.appendTag(d.save());
             n.setTag("disposals", dList);
@@ -226,6 +228,7 @@ public class FactoryGroupsSA extends WorldSavedData {
             NBTTagList list = n.getTagList("members", 10);
             for (int i = 0; i < list.tagCount(); i++) g.members.add(Member.load(list.getCompoundTagAt(i)));
             g.disposalEnabled = !n.hasKey("disposalEnabled") || n.getBoolean("disposalEnabled");
+            g.disposalEven = !n.hasKey("disposalEven") || n.getBoolean("disposalEven");
             if (n.hasKey("disposals")) {
                 NBTTagList dList = n.getTagList("disposals", 10);
                 for (int i = 0; i < dList.tagCount(); i++) g.disposals.add(DisposalTank.load(dList.getCompoundTagAt(i)));

@@ -401,8 +401,32 @@ public final class SelfTestSAAE {
         com.saae.tile.TileDisposalTankSA restored = new com.saae.tile.TileDisposalTankSA();
         restored.readFromNBT(tag);
         check(id != null && !id.isEmpty() && id.equals(restored.disposalId())
-                        && com.saae.tile.TileDisposalTankSA.RATE_PER_SECOND == 50000,
-                "ME Disposal Tank id survives NBT round-trip and rate is 50000 mB/s");
+                        && com.saae.tile.TileDisposalTankSA.RATE_PER_SECOND == 200000
+                        && com.saae.tile.TileDisposalTankSA.RATE_PER_4_TICKS == 40000,
+                "ME Disposal Tank id survives NBT round-trip and rate is 200000 mB/s");
+        try {
+            Class<?> grpCls = Class.forName("com.saae.tile.FactoryGroupsSA$Group");
+            java.lang.reflect.Constructor<?> ctor = grpCls.getDeclaredConstructor();
+            ctor.setAccessible(true);
+            Object grp = ctor.newInstance();
+            java.lang.reflect.Field idF = grpCls.getDeclaredField("id");
+            idF.setAccessible(true);
+            idF.set(grp, "self-disp-test");
+            java.lang.reflect.Field evenF = grpCls.getDeclaredField("disposalEven");
+            evenF.setAccessible(true);
+            boolean defEven = evenF.getBoolean(grp);
+            evenF.setBoolean(grp, false);
+            java.lang.reflect.Method saveM = grpCls.getDeclaredMethod("save");
+            saveM.setAccessible(true);
+            net.minecraft.nbt.NBTTagCompound gTag = (net.minecraft.nbt.NBTTagCompound) saveM.invoke(grp);
+            java.lang.reflect.Method loadM = grpCls.getDeclaredMethod("load", net.minecraft.nbt.NBTTagCompound.class);
+            loadM.setAccessible(true);
+            Object grpRestored = loadM.invoke(null, gTag);
+            boolean restoredEven = evenF.getBoolean(grpRestored);
+            check(defEven && !restoredEven, "FactoryGroupsSA.Group defaults to disposalEven=true and persists false via NBT");
+        } catch (Throwable ex) {
+            check(false, "FactoryGroupsSA.Group disposalEven check failed: " + ex);
+        }
         boolean foundRecipe = false;
         net.minecraft.item.Item blockItem = net.minecraft.item.Item.getItemFromBlock(ModSAAE.disposalTank);
         for (Object r : net.minecraft.item.crafting.CraftingManager.getInstance().getRecipeList()) {
@@ -659,10 +683,10 @@ public final class SelfTestSAAE {
         ItemStack tW = com.sc.tileentity.TileEntityFactoryElecSC.meToolSample(2, 2);
         boolean allSamples = tCu != null && tAl != null && tW != null
                 && !tCu.isItemEqual(tAl) && !tAl.isItemEqual(tW) && !tCu.isItemEqual(tW);
-        for (int col = 0; col < 7; col++) {
+        for (int col = 0; col < 8; col++) {
             allSamples &= com.sc.tileentity.TileEntityFactoryElecSC.meToolSample(col, 0) != null;
         }
-        check(allSamples, "Electronics tool samples exist for columns 0..6 and all 3 sputter targets are distinct");
+        check(allSamples, "Electronics tool samples exist for columns 0..7 (incl. EUV_MASK) and all 3 sputter targets are distinct");
 
         ItemStack wire = com.sc.tileentity.TileEntityFactoryElecSC.meToolSample(0, 0);
         ItemStack wire2 = wire.copy();

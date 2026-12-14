@@ -442,51 +442,146 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
         int[] budgets = new int[activeTanks.size()];
         for (int i = 0; i < budgets.length; i++) budgets[i] = TileDisposalTankSA.RATE_PER_SECOND;
 
-        for (DisposalRule r : g.disposalRules) {
-            Fluid f = FluidRegistry.getFluid(r.fluid);
-            if (f == null) continue;
-            long curStock = fluidStockMb(storage, r.fluid);
+        if (g.disposalEven) {
+            dirty |= tickDisposalEven(g, storage, activeTanks, budgets);
+        } else {
+            for (DisposalRule r : g.disposalRules) {
+                Fluid f = FluidRegistry.getFluid(r.fluid);
+                if (f == null) continue;
+                long curStock = fluidStockMb(storage, r.fluid);
 
-            // 1. Ordered / manual drain (to zero or exact mB)
-            if (r.drainToZero) {
-                if (curStock <= 0L) {
-                    r.drainToZero = false;
-                    dirty = true;
-                } else {
-                    long moved = drainAcrossTanks(activeTanks, budgets, storage, f, curStock);
-                    curStock -= moved;
+                // 1. Ordered / manual drain (to zero or exact mB)
+                if (r.drainToZero) {
                     if (curStock <= 0L) {
                         r.drainToZero = false;
                         dirty = true;
-                    }
-                }
-            } else if (r.drainOrder > 0L) {
-                if (curStock <= 0L) {
-                    r.drainOrder = 0L;
-                    dirty = true;
-                } else {
-                    long want = Math.min(curStock, r.drainOrder);
-                    long moved = drainAcrossTanks(activeTanks, budgets, storage, f, want);
-                    if (moved > 0L) {
+                    } else {
+                        long moved = drainAcrossTanks(activeTanks, budgets, storage, f, curStock);
                         curStock -= moved;
-                        r.drainOrder = Math.max(0L, r.drainOrder - moved);
+                        if (curStock <= 0L) {
+                            r.drainToZero = false;
+                            dirty = true;
+                        }
+                    }
+                } else if (r.drainOrder > 0L) {
+                    if (curStock <= 0L) {
+                        r.drainOrder = 0L;
                         dirty = true;
+                    } else {
+                        long want = Math.min(curStock, r.drainOrder);
+                        long moved = drainAcrossTanks(activeTanks, budgets, storage, f, want);
+                        if (moved > 0L) {
+                            curStock -= moved;
+                            r.drainOrder = Math.max(0L, r.drainOrder - moved);
+                            dirty = true;
+                        }
                     }
                 }
-            }
 
-            // 2. Automatic upper threshold ("Maximum") with anti-loop floor from chemical "Keep"
-            if (r.autoEnabled && r.maxBuckets > 0 && curStock > 0L) {
-                long floorMb = (long) keepFloorBuckets(g, r.fluid) * 1000L;
-                long effectiveMaxMb = Math.max((long) r.maxBuckets * 1000L, floorMb);
-                if (curStock > effectiveMaxMb) {
-                    drainAcrossTanks(activeTanks, budgets, storage, f, curStock - effectiveMaxMb);
+                // 2. Automatic upper threshold ("Maximum") with anti-loop floor from chemical "Keep"
+                if (r.autoEnabled && r.maxBuckets > 0 && curStock > 0L) {
+                    long floorMb = (long) keepFloorBuckets(g, r.fluid) * 1000L;
+                    long effectiveMaxMb = Math.max((long) r.maxBuckets * 1000L, floorMb);
+                    if (curStock > effectiveMaxMb) {
+                        drainAcrossTanks(activeTanks, budgets, storage, f, curStock - effectiveMaxMb);
+                    }
                 }
             }
         }
         if (dirty) {
             FactoryGroupsSA.get().markDirty();
         }
+    }
+
+    /**
+     * Splits total disposal tank bandwidth evenly across every active rule (manual drain or auto-excess).
+     * Unused share from rules needing less than their equal slice is redistributed to the remaining active rules
+     * in the same second so no tank throughput is wasted.
+     */
+    private boolean tickDisposalEven(Group g, IStorageGrid storage, List<TileDisposalTankSA> activeTanks, int[] budgets) {
+        int n = g.disposalRules.size();
+        Fluid[] fluids = new Fluid[n];
+        long[] stock = new long[n];
+        long[] manualWant = new long[n];
+        long[] totalWant = new long[n];
+        boolean dirty = false;
+
+        for (int i = 0; i < n; i++) {
+            DisposalRule r = g.disposalRules.get(i);
+            Fluid f = FluidRegistry.getFluid(r.fluid);
+            fluids[i] = f;
+            if (f == null) continue;
+            long cur = fluidStockMb(storage, r.fluid);
+            stock[i] = cur;
+            long mWant = 0L;
+            if (r.drainToZero) {
+                if (cur <= 0L) {
+                    r.drainToZero = false;
+                    dirty = true;
+                } else {
+                    mWant = cur;
+                }
+            } else if (r.drainOrder > 0L) {
+                if (cur <= 0L) {
+                    r.drainOrder = 0L;
+                    dirty = true;
+                } else {
+                    mWant = Math.min(cur, r.drainOrder);
+                }
+            }
+            manualWant[i] = mWant;
+            long autoWant = 0L;
+            if (r.autoEnabled && r.maxBuckets > 0 && cur > 0L) {
+                long floorMb = (long) keepFloorBuckets(g, r.fluid) * 1000L;
+                long effectiveMaxMb = Math.max((long) r.maxBuckets * 1000L, floorMb);
+                if (cur > effectiveMaxMb) {
+                    autoWant = cur - effectiveMaxMb;
+                }
+            }
+            totalWant[i] = Math.min(cur, Math.max(mWant, autoWant));
+        }
+
+        long totalBudget = 0L;
+        for (int b : budgets) totalBudget += b;
+
+        while (totalBudget > 0L) {
+            int activeCount = 0;
+            for (int i = 0; i < n; i++) {
+                if (totalWant[i] > 0L && fluids[i] != null) activeCount++;
+            }
+            if (activeCount == 0) break;
+
+            long share = Math.max(1L, totalBudget / activeCount);
+            long movedRound = 0L;
+            for (int i = 0; i < n && totalBudget > 0L; i++) {
+                if (totalWant[i] <= 0L || fluids[i] == null) continue;
+                long give = Math.min(totalWant[i], Math.min(share, totalBudget));
+                long moved = drainAcrossTanks(activeTanks, budgets, storage, fluids[i], give);
+                if (moved <= 0L) {
+                    totalWant[i] = 0L;
+                    continue;
+                }
+                movedRound += moved;
+                totalBudget -= moved;
+                totalWant[i] -= moved;
+                stock[i] -= moved;
+
+                DisposalRule r = g.disposalRules.get(i);
+                if (r.drainToZero) {
+                    if (stock[i] <= 0L) {
+                        r.drainToZero = false;
+                        dirty = true;
+                    }
+                } else if (r.drainOrder > 0L && manualWant[i] > 0L) {
+                    long applied = Math.min(moved, r.drainOrder);
+                    r.drainOrder = Math.max(0L, r.drainOrder - applied);
+                    manualWant[i] = Math.max(0L, manualWant[i] - applied);
+                    dirty = true;
+                }
+            }
+            if (movedRound <= 0L) break;
+        }
+        return dirty;
     }
     private void settle(Group g, Member m, TileFactoryGatewaySA t, int l, IStorageGrid storage) {
         Lot lot = m.lots[l];
@@ -619,6 +714,7 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
             page = Math.max(0, Math.min(page, Math.max(0, (g.disposals.size() - 1) / 4)));
             n.setInteger("page", page);
             n.setBoolean("disposalEnabled", g.disposalEnabled);
+            n.setBoolean("disposalEven", g.disposalEven);
             n.setInteger("disposalOnline", onlineTanks);
             n.setInteger("disposalRate", onlineTanks * TileDisposalTankSA.RATE_PER_SECOND);
 
@@ -732,6 +828,13 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
         if (!active()) return;
         Group g = group();
         g.disposalEnabled = !g.disposalEnabled;
+        FactoryGroupsSA.get().markDirty();
+    }
+
+    public void toggleDisposalMode() {
+        if (!active()) return;
+        Group g = group();
+        g.disposalEven = !g.disposalEven;
         FactoryGroupsSA.get().markDirty();
     }
 

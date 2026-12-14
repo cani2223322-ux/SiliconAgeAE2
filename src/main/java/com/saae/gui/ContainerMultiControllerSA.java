@@ -65,6 +65,9 @@ public class ContainerMultiControllerSA extends Container {
             case DisposalActionSA.ACT_STOP_AUTO:
                 tile.setDisposalAuto(msg.fluid, false);
                 break;
+            case DisposalActionSA.ACT_TOGGLE_MODE:
+                tile.toggleDisposalMode();
+                break;
             default:
                 return;
         }

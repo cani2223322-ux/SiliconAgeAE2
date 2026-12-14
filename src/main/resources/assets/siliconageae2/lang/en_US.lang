@@ -269,7 +269,7 @@ saae.fterm.help.4=Shift+LMB — move tank to slot
 
 tile.siliconageae2.disposalTank.name=ME Disposal Tank
 tile.siliconageae2.disposalTank.tip=Voids excess ME fluids and gases via the Factory Multicontroller.
-tile.siliconageae2.disposalTank.tip.more=Connect to the ME network (uses 1 channel) and link to an ME Factory Multicontroller with a Memory Card (Shift+RMB on controller, then RMB on tank).\nThroughput is 50,000 mB/s (50 B/s) per tank; multiple linked tanks stack.\nUse the Multicontroller's Disposal section to set an auto upper limit (protected against chemical Keep targets) or order a one-time drain by exact amount or to zero.
+tile.siliconageae2.disposalTank.tip.more=Connect to the ME network (uses 1 channel) and link to an ME Factory Multicontroller with a Memory Card (Shift+RMB on controller, then RMB on tank).\nThroughput is 200,000 mB/s (200 B/s) per tank; multiple linked tanks stack.\nUse the Multicontroller's Disposal section to set an auto upper limit (protected against chemical Keep targets), choose distribution mode (Split Evenly across active rules or Priority order), or order a one-time drain by exact amount or to zero.
 saae.disposal.chat.offline=ME Disposal Tank: offline or no channel.
 saae.disposal.chat.unbound=ME Disposal Tank: not linked. Shift+RMB multicontroller with a memory card, then RMB this tank.
 saae.disposal.chat.working=ME Disposal Tank: disposing %s (%s mB/s).
@@ -300,6 +300,8 @@ saae.multi.disposal.drain=Drain
 saae.multi.disposal.zero=To 0
 saae.multi.disposal.sure=Sure?
 saae.multi.disposal.summary=Units: %s • Online tanks: %s • Capacity: %s
+saae.multi.disposal.mode.even=Mode: Split Evenly
+saae.multi.disposal.mode.order=Mode: Priority
 saae.multi.disposal.tanklist=Tank list
 saae.multi.disposal.tankname=ME Disposal Tank
 saae.multi.disposal.status=Status:

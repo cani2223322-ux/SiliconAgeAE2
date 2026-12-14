@@ -53,6 +53,15 @@ public final class CraftCheckSA {
 
     /** True if a previously submitted ICraftingLink under `key` is still running (neither done nor canceled). */
     public static boolean isLinkActive(Map<String, ICraftingLink> links, String key) {
+        return isLinkActive(null, links, key);
+    }
+
+    /**
+     * Same as {@link #isLinkActive(Map, String)}, plus cross-checks against live busy CPUs on `cg`.
+     * AE2 standalone links (submitted with requester=null) never receive markDone(), so verifying that
+     * a busy CPU still holds the same craftingID prevents stale links from blocking repeat orders.
+     */
+    public static boolean isLinkActive(ICraftingGrid cg, Map<String, ICraftingLink> links, String key) {
         if (links == null || key == null) {
             return false;
         }
@@ -63,6 +72,23 @@ public final class CraftCheckSA {
         if (link.isDone() || link.isCanceled()) {
             links.remove(key);
             return false;
+        }
+        if (cg != null) {
+            String id = link.getCraftingID();
+            boolean foundBusy = false;
+            for (ICraftingCPU cpu : cg.getCpus()) {
+                if (cpu instanceof CraftingCPUCluster && cpu.isBusy()) {
+                    ICraftingLink cpuLink = ((CraftingCPUCluster) cpu).getLastCraftingLink();
+                    if (cpuLink != null && id != null && id.equals(cpuLink.getCraftingID())) {
+                        foundBusy = true;
+                        break;
+                    }
+                }
+            }
+            if (!foundBusy) {
+                links.remove(key);
+                return false;
+            }
         }
         return true;
     }

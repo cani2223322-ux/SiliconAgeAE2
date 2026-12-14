@@ -26,6 +26,7 @@ public class DisposalActionSA implements IMessage, IMessageHandler<DisposalActio
     public static final int ACT_SET_MAX = 7;
     public static final int ACT_TOGGLE_AUTO = 8;
     public static final int ACT_STOP_AUTO = 9;
+    public static final int ACT_TOGGLE_MODE = 10;
 
     int window;
     int action;

@@ -320,8 +320,9 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             cachedToolMeMask = 0;
             return;
         }
+        TileEntityFactoryElecSC elec = (TileEntityFactoryElecSC) plant;
         int mask = 0;
-        for (int col = 0; col < 7; col++) {
+        for (int col = 0; col < elec.tools(); col++) {
             ItemStack sample = TileEntityFactoryElecSC.meToolSample(col, sputterTarget);
             if (toolAvailableInME(g, sg, sample)) {
                 mask |= 1 << col;
@@ -334,11 +335,12 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         if (!(plant instanceof TileEntityFactoryElecSC) || toolCraftingMask == 0) {
             return 0;
         }
-        int mask = ((TileEntityFactoryElecSC) plant).meToolMask(line) & toolCraftingMask;
+        TileEntityFactoryElecSC elec = (TileEntityFactoryElecSC) plant;
+        int mask = elec.meToolMask(line) & toolCraftingMask;
         if (mask == 0) {
             return 0;
         }
-        for (int c = 0; c < 7; c++) {
+        for (int c = 0; c < elec.tools(); c++) {
             if ((mask & (1 << c)) != 0) {
                 return c + 1;
             }
@@ -409,7 +411,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         if (plant instanceof TileEntityFactoryElecSC) {
             TileEntityFactoryElecSC elec = (TileEntityFactoryElecSC) plant;
             int mask = elec.meToolMask(line);
-            for (int col = 0; col < 7; col++) {
+            for (int col = 0; col < elec.tools(); col++) {
                 if ((mask & (1 << col)) == 0) {
                     continue;
                 }
@@ -469,7 +471,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             out.add(ItemFluidDropSA.blocker("saae.blocker.nomachine", mKey));
         }
         int mask = elec.meToolMask(line);
-        for (int col = 0; col < 7; col++) {
+        for (int col = 0; col < elec.tools(); col++) {
             if ((mask & (1 << col)) == 0) {
                 continue;
             }
@@ -512,8 +514,10 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         h = 31 * h + (autoCraft ? 1 : 0);
         h = 31 * h + sputterTarget;
         h = 31 * h + cachedToolMeMask;
+        h = 31 * h + (elec instanceof com.sc.tileentity.TileEntityFactoryElecAdvSC
+                && ((com.sc.tileentity.TileEntityFactoryElecAdvSC) elec).canMakeProcessorWafers() ? 1 : 0);
         int toolBits = 0;
-        for (int col = 0; col < 7; col++) {
+        for (int col = 0; col < elec.tools(); col++) {
             if (elec.meHasTool(col, false) || elec.meHasTool(col, true)) {
                 toolBits |= 1 << col;
             }
@@ -601,7 +605,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         req.setStackSize(1);
         String tKey = net.minecraft.item.Item.getIdFromItem(sample.getItem()) + ":" + sample.getItemDamage();
         boolean same = toolAsked != null && toolAsked.isItemEqual(sample);
-        if (com.saae.util.CraftCheckSA.isLinkActive(toolLinks, tKey)
+        if (com.saae.util.CraftCheckSA.isLinkActive(cg, toolLinks, tKey)
                 || com.saae.util.CraftCheckSA.isInAnyCpu(cg, req)
                 || same && (toolJob != null || worldObj.getTotalWorldTime() - toolSubmittedAt < 40)) {
             return true;
@@ -653,7 +657,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         // Pass 0: fill active tool slots first; Pass 1: fill spare tool slots.
         for (int pass = 0; pass < 2; pass++) {
             boolean spare = pass == 1;
-            for (int col = 0; col < 7; col++) {
+            for (int col = 0; col < elec.tools(); col++) {
                 if ((neededCols & (1 << col)) == 0 || elec.meHasTool(col, spare)) {
                     continue;
                 }
@@ -751,7 +755,7 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         if (supplyJob != null || sample == null || amount <= 0) {
             return false;
         }
-        if (com.saae.util.CraftCheckSA.isLinkActive(supplyLinks, key)) {
+        if (com.saae.util.CraftCheckSA.isLinkActive(cg, supplyLinks, key)) {
             return false;
         }
         long now = worldObj == null ? 0L : worldObj.getTotalWorldTime();
@@ -801,7 +805,12 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         MachineSource src = new MachineSource(this);
 
         // 1. Solid raw materials (1 stack = 64)
+        boolean internalProcWafers = plant instanceof com.sc.tileentity.TileEntityFactoryElecAdvSC
+                && ((com.sc.tileentity.TileEntityFactoryElecAdvSC) plant).canMakeProcessorWafers();
         for (int m = 0; m < plant.meMaterials(); m++) {
+            if (internalProcWafers && m == com.sc.tileentity.TileEntityFactoryElecAdvSC.M_DIE) {
+                continue; // plant has an EUV Lithograph and produces processor wafers internally
+            }
             if (!materialWanted(m) || plant.meMaterialStock(m) >= SUPPLY_LOW_THRESHOLD) {
                 continue;
             }

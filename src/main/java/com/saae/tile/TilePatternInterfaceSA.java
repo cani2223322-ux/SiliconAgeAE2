@@ -862,7 +862,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
                 continue;
             }
             String key = "I:" + net.minecraft.item.Item.getIdFromItem(need.getItem()) + ":" + need.getItemDamage();
-            if (com.saae.util.CraftCheckSA.isLinkActive(repeatLinks, key)) {
+            if (com.saae.util.CraftCheckSA.isLinkActive(cg, repeatLinks, key)) {
                 continue;
             }
             Long until = repeatCraftCooldown.get(key);
@@ -898,7 +898,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
                 continue;
             }
             String key = "F:" + need.getFluid().getName();
-            if (com.saae.util.CraftCheckSA.isLinkActive(repeatLinks, key)) {
+            if (com.saae.util.CraftCheckSA.isLinkActive(cg, repeatLinks, key)) {
                 continue;
             }
             Long until = repeatCraftCooldown.get(key);
@@ -1428,7 +1428,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         a.setStackSize(1);
         String tKey = net.minecraft.item.Item.getIdFromItem(t.getItem()) + ":" + t.getItemDamage();
         boolean same = toolAsked != null && toolAsked.isItemEqual(t);
-        if (com.saae.util.CraftCheckSA.isLinkActive(toolLinks, tKey)
+        if (com.saae.util.CraftCheckSA.isLinkActive(cg, toolLinks, tKey)
                 || com.saae.util.CraftCheckSA.isInAnyCpu(cg, a)
                 || same && toolJob != null) {
             return true;

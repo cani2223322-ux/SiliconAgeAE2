@@ -39,7 +39,7 @@ public class GuiMultiControllerSA extends GuiContainer {
     private static final int W = 640, H = 350, WHITE = 0xffe6f4f3, MUTED = 0xff9ec7c3,
             GOLD = 0xffffb348, GREEN = 0xff88d692, RED = 0xffe89e85, EDGE = 0xff376663, CYAN = 0xff3fc8e0;
     private static final int ORDERS = 100, PLANTS = 101, BACK = 102, RENAME = 103,
-            UNIT_MB = 104, UNIT_BUCKETS = 105, DISP_TOGGLE = 106, DISP_ADD = 107;
+            UNIT_MB = 104, UNIT_BUCKETS = 105, DISP_TOGGLE = 106, DISP_ADD = 107, DISP_MODE = 108;
     // Dynamic hit ranges for disposal table & modals
     private static final int DISP_MINUS_BASE = 200;  // 200..203
     private static final int DISP_PLUS_BASE = 210;   // 210..213
@@ -534,10 +534,16 @@ public class GuiMultiControllerSA extends GuiContainer {
 
         int onlineTanks = n.getInteger("disposalOnline");
         int totalRate = n.getInteger("disposalRate");
+        boolean even = !n.hasKey("disposalEven") || n.getBoolean("disposalEven");
         String rateText = chemBuckets ? (formatChem(totalRate, true) + " B/с") : (formatInt(totalRate) + " мБ/с");
         label(LangSAAE.tr("saae.multi.disposal.summary",
                 tr(chemBuckets ? "unit.buckets" : "unit.mb"),
-                Integer.valueOf(onlineTanks), rateText), 163, 265, 450, MUTED);
+                Integer.valueOf(onlineTanks), rateText), 163, 267, 329, MUTED);
+        accentButton(DISP_MODE, tr(even ? "disposal.mode.even" : "disposal.mode.order"),
+                496, 263, 135, 18,
+                even ? CYAN : GOLD,
+                even ? 0xd3143844 : 0xd33d2e14,
+                even ? CYAN : GOLD);
         label(tr(chemBuckets ? "step.buckets" : "step.mb"), 163, 296, 380, MUTED);
         pager(n.getInteger("productPage"), n.getInteger("pages"), 554, 292, 35, 36);
     }
@@ -913,6 +919,8 @@ public class GuiMultiControllerSA extends GuiContainer {
                 chemBuckets = true;
             } else if (id == DISP_TOGGLE) {
                 DisposalActionSA.send(container.windowId, DisposalActionSA.ACT_TOGGLE, "", 0L);
+            } else if (id == DISP_MODE) {
+                DisposalActionSA.send(container.windowId, DisposalActionSA.ACT_TOGGLE_MODE, "", 0L);
             } else if (id == DISP_ADD) {
                 openAddModal();
             } else if (id >= DISP_MINUS_BASE && id < DISP_MINUS_BASE + 4) {
