@@ -57,6 +57,12 @@ public class GuiMultiControllerSA extends GuiContainer {
     private static final int MODAL_STEP_PLUS = 330;  // 330..333
     private static final int MODAL_STEP_MINUS = 340; // 340..343
 
+    // Bridge section controls
+    private static final int BR_FEED = 360, BR_AUTOCRAFT = 361, BR_DRAIN = 362,
+            BR_POWER = 363, BR_OPEN_CLOSE = 364, BR_CALIBRATE = 365, BR_REPAIR = 366,
+            BR_BM_PREV = 367, BR_BM_NEXT = 368, BR_GAS_BASE = 370; // 370..375
+    private int bridgeBmIdx;
+    private String bridgeLastId = "";
     private static final long[] DRAIN_STEPS_MB = { 1000L, 10000L, 100000L, 1000000L };
     private static final long[] DRAIN_STEPS_B = { 1L, 10L, 100L, 1000L };
 
@@ -276,32 +282,40 @@ public class GuiMultiControllerSA extends GuiContainer {
         center(tr("sections"), 8, 33, 137, WHITE);
 
         int section = n.getInteger("section"), y = 52;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 5; i++) {
             if (value(n, "families", i) == 0) continue;
             boolean selected = i == section;
             box(9, y, 135, 34, selected);
             if (i == 1) icon(new ItemStack(net.minecraft.init.Items.potionitem), 15, y + 9, 16, false);
             else if (i == 3) icon(new ItemStack(ModSAAE.disposalTank), 15, y + 9, 16, false);
+            else if (i == 4) icon(ModBlocks.bridge != null ? new ItemStack(ModBlocks.bridge, 1, com.sc.block.BlockBridgeSC.CONTROLLER)
+                    : new ItemStack(ModSAAE.gateway), 15, y + 9, 16, false);
             else icon(container.tile.product(i == 0 ? 0 : TileMultiControllerSA.ELECTRONICS + 2), 15, y + 9, 16, false);
             label(tr("family" + i), 35, y + 11, 104, selected ? GOLD : WHITE);
             if (!hasModal()) hits.add(new Hit(50 + i, 9, y, 135, 34));
             y += 39;
         }
 
-        String tab1 = section == 3 ? tr("disposal.rules") : tr("orders");
-        String tab2 = (section == 3 ? tr("disposal.tanks") : tr("plants")) + " (" + n.getInteger("count") + ")";
-        if (hasModal()) {
-            box(158, 29, 79, 22, !plants);
-            center(tab1, 160, 35, 75, !plants ? GOLD : WHITE);
-            box(239, 29, 98, 22, plants);
-            center(tab2, 241, 35, 94, plants ? GOLD : WHITE);
+        if (section != 4) {
+            String tab1 = section == 3 ? tr("disposal.rules") : tr("orders");
+            String tab2 = (section == 3 ? tr("disposal.tanks") : tr("plants")) + " (" + n.getInteger("count") + ")";
+            if (hasModal()) {
+                box(158, 29, 79, 22, !plants);
+                center(tab1, 160, 35, 75, !plants ? GOLD : WHITE);
+                box(239, 29, 98, 22, plants);
+                center(tab2, 241, 35, 94, plants ? GOLD : WHITE);
+            } else {
+                button(ORDERS, tab1, 158, 29, 79, 22, !plants);
+                button(PLANTS, tab2, 239, 29, 98, 22, plants);
+            }
         } else {
-            button(ORDERS, tab1, 158, 29, 79, 22, !plants);
-            button(PLANTS, tab2, 239, 29, 98, 22, plants);
+            box(158, 29, 160, 22, true);
+            center(tr("family4") + " (" + n.getInteger("count") + ")", 160, 35, 156, GOLD);
         }
 
         if (n.hasKey("other")) merge(n);
         else if (n.getInteger("visible") == 0) center(tr("empty"), 160, 151, 470, MUTED);
+        else if (section == 4) bridgesView(n);
         else if (section == 3) {
             if (plants) disposalTanks(n);
             else disposalRules(n);
@@ -869,6 +883,161 @@ public class GuiMultiControllerSA extends GuiContainer {
         button(24, tr("detach"), 506, 286, 118, 21, false);
     }
 
+    private void bridgesView(NBTTagCompound n) {
+        box(158, 56, 170, 258, false);
+        box(334, 56, 298, 258, false);
+        center(tr("bridge.list"), 162, 62, 162, WHITE);
+        String chosen = n.getString("selected");
+        if (!chosen.equals(bridgeLastId)) {
+            bridgeLastId = chosen;
+            bridgeBmIdx = 0;
+        }
+        NBTTagCompound row = n.getCompoundTag("row0");
+        int page = n.getInteger("page"), shown = Math.min(4, Math.max(0, n.getInteger("visible") - page * 4));
+        ItemStack bridgeIcon = ModBlocks.bridge != null
+                ? new ItemStack(ModBlocks.bridge, 1, com.sc.block.BlockBridgeSC.CONTROLLER)
+                : new ItemStack(ModSAAE.gateway);
+        for (int i = 0; i < shown; i++) {
+            NBTTagCompound r = n.getCompoundTag("row" + i);
+            boolean sel = chosen.equals(r.getString("id"));
+            if (sel) row = r;
+            int ry = 80 + i * 50;
+            box(163, ry, 160, 44, sel);
+            boolean on = r.getBoolean("online");
+            icon(bridgeIcon, 168, ry + 11, 20, !on);
+            String title = r.getString("name");
+            if (title.isEmpty()) {
+                title = LangSAAE.tr(r.getInteger("kind") == com.sc.bridge.BridgeMathSC.SPACE
+                        ? "saae.bridge.kind.space" : "saae.bridge.kind.ground") + " #" + (page * 4 + i + 1);
+            }
+            label(title, 193, ry + 4, 126, sel ? GOLD : WHITE);
+            String st = on ? GuiBridgeGatewaySA.bridgeStatusText(r) : tr("offline");
+            int stCol = on ? GuiBridgeGatewaySA.bridgeStatusColor(r) : RED;
+            label(st, 193, ry + 17, 126, stCol);
+            label(r.getString("pos"), 193, ry + 30, 126, MUTED);
+            hits.add(new Hit(20 + i, 163, ry, 160, 44));
+        }
+        pager(page, (n.getInteger("visible") + 3) / 4, 206, 286, 16, 17);
+
+        if (shown == 0) {
+            return;
+        }
+        boolean on = row.getBoolean("online");
+        icon(bridgeIcon, 342, 62, 22, !on);
+        String name = row.getString("name");
+        if (name.isEmpty()) {
+            name = LangSAAE.tr(row.getInteger("kind") == com.sc.bridge.BridgeMathSC.SPACE
+                    ? "saae.bridge.kind.space" : "saae.bridge.kind.ground");
+        }
+        if (editor != null && editingId.equals(row.getString("id"))) {
+            editor.drawTextBox();
+        } else {
+            label(name, 370, 62, 160, WHITE);
+            hits.add(new Hit(RENAME, 370, 58, 160, 18));
+        }
+        String kindLabel = LangSAAE.tr(row.getInteger("kind") == com.sc.bridge.BridgeMathSC.SPACE
+                ? "saae.bridge.kind.space" : "saae.bridge.kind.ground");
+        label(kindLabel + " | " + row.getString("pos"), 370, 75, 255, MUTED);
+
+        if (!on || !row.getBoolean("hasBridge")) {
+            label(tr("offline"), 342, 110, 280, RED);
+            button(24, tr("detach"), 506, 286, 118, 21, false);
+            return;
+        }
+
+        // Status + Power toggle
+        label(GuiBridgeGatewaySA.bridgeStatusText(row), 342, 91, 190, GuiBridgeGatewaySA.bridgeStatusColor(row));
+        boolean pwr = row.getBoolean("powerOn");
+        accentButton(BR_POWER, LangSAAE.tr(pwr ? "saae.bridge.power_on" : "saae.bridge.power_off"),
+                536, 88, 90, 17, pwr ? GREEN : EDGE, pwr ? 0xff163a37 : 0xff122325, pwr ? GREEN : MUTED);
+
+        // EU bar + metrics
+        long eu = row.getLong("eu"), euMax = Math.max(1L, row.getLong("euMax"));
+        boxColored(342, 109, 174, 13, EDGE, 0xff091416);
+        int euFill = (int) Math.min(172L, (eu * 172L) / euMax);
+        if (euFill > 0) drawRect(343, 110, 343 + euFill, 121, 0xff2b9e8f);
+        text("EU: " + GuiBridgeGatewaySA.formatEu(eu) + " / " + GuiBridgeGatewaySA.formatEu(euMax),
+                346, 111, 166, WHITE, 0.9F, false);
+        String metrics = LangSAAE.tr("saae.bridge.metrics",
+                row.getInteger("stability"),
+                String.format(Locale.ROOT, "%.1f", row.getInteger("heat") / 10.0),
+                row.getInteger("wear"));
+        text(metrics, 520, 111, 108, MUTED, 0.85F, false);
+
+        // 6 Gas tanks in 2 columns x 3 rows
+        int[] tanks = row.getIntArray("tanks");
+        int[] caps = row.getIntArray("caps");
+        int gMask = row.hasKey("gasMask") ? row.getInteger("gasMask") : 0x3F;
+        for (int i = 0; i < com.sc.bridge.BridgeMathSC.GASES.length; i++) {
+            int col = i / 3, r = i % 3;
+            int gx = 342 + col * 144, gy = 127 + r * 26;
+            boolean gOn = (gMask & (1 << i)) != 0;
+            accentButton(BR_GAS_BASE + i, gOn ? "ON" : "OFF", gx, gy, 24, 22,
+                    gOn ? GREEN : EDGE, gOn ? 0xff163a37 : 0xff122325, gOn ? GREEN : MUTED);
+            int cur = i < tanks.length ? tanks[i] : 0;
+            int cap = i < caps.length ? Math.max(1, caps[i]) : 1;
+            long me = row.getLong("me" + i);
+            text(GuiBridgeGatewaySA.gasShortName(i), gx + 27, gy, 62, gOn ? WHITE : MUTED, 0.85F, false);
+            text("ME:" + GuiBridgeGatewaySA.formatMb(me), gx + 90, gy, 50, me > 0 ? GREEN : MUTED, 0.8F, false);
+            boxColored(gx + 27, gy + 11, 112, 11, EDGE, 0xff091416);
+            int gf = (int) Math.min(110L, ((long) cur * 110L) / cap);
+            if (gf > 0) drawRect(gx + 28, gy + 12, 28 + gx + gf, gy + 21, gOn ? 0xff287e99 : 0xff3b4c50);
+            text(GuiBridgeGatewaySA.formatMb(cur) + "/" + GuiBridgeGatewaySA.formatMb(cap),
+                    gx + 30, gy + 12, 106, WHITE, 0.8F, false);
+        }
+
+        // Gateway gas modes row
+        boolean feed = row.getBoolean("feed");
+        boolean ac = row.getBoolean("autoCraft");
+        boolean drain = row.getBoolean("drain");
+        boolean gasOut = row.getBoolean("gasOut");
+        accentButton(BR_FEED, LangSAAE.tr(feed ? "saae.gateway.feed_on" : "saae.gateway.feed_off"),
+                342, 208, 92, 18, feed && !drain ? GREEN : EDGE, feed && !drain ? 0xff163a37 : 0xff122325,
+                feed && !drain ? WHITE : MUTED);
+        accentButton(BR_AUTOCRAFT, LangSAAE.tr(ac ? "saae.gateway.autocraft_on" : "saae.gateway.autocraft_off"),
+                438, 208, 92, 18, ac && feed && !drain ? CYAN : EDGE, ac && feed && !drain ? 0xff163a37 : 0xff122325,
+                ac && feed && !drain ? WHITE : MUTED);
+        String drainLbl = drain && !gasOut ? LangSAAE.tr("saae.bridge.drain_blocked")
+                : LangSAAE.tr(drain ? "saae.bridge.drain_on" : "saae.bridge.drain_off");
+        accentButton(BR_DRAIN, drainLbl,
+                534, 208, 92, 18, drain ? (gasOut ? GOLD : RED) : EDGE, drain ? 0xff2c2414 : 0xff122325,
+                drain ? (gasOut ? GOLD : RED) : MUTED);
+
+        // Target / bookmarks selector
+        NBTTagList bms = row.getTagList("bookmarks", 10);
+        int bmCount = bms.tagCount();
+        if (bmCount > 0 && bridgeBmIdx >= bmCount) bridgeBmIdx = 0;
+        String tgtStr;
+        if (row.getBoolean("targetSet")) {
+            int ty = row.getInteger("ty");
+            String yTxt = ty == com.sc.tileentity.TileEntityBridgeControllerSC.AUTO_Y ? "auto" : String.valueOf(ty);
+            tgtStr = LangSAAE.tr("saae.bridge.target", row.getInteger("tx"), yTxt, row.getInteger("tz"), row.getInteger("tdim"));
+        } else {
+            tgtStr = LangSAAE.tr("saae.bridge.target_none");
+        }
+        if (bmCount > 0) {
+            button(BR_BM_PREV, "<", 342, 231, 18, 18, false);
+            button(BR_BM_NEXT, ">", 362, 231, 18, 18, false);
+            String bmName = bms.getCompoundTagAt(bridgeBmIdx).getString("n");
+            String line = (bmName.isEmpty() ? "#" + (bridgeBmIdx + 1) : bmName) + " | " + tgtStr;
+            text(line, 384, 235, 242, WHITE, 0.9F, false);
+        } else {
+            text(tgtStr, 342, 235, 284, MUTED, 0.9F, false);
+        }
+
+        // Portal control row + Detach
+        boolean isOpen = row.getBoolean("open");
+        accentButton(BR_OPEN_CLOSE, LangSAAE.tr(isOpen ? "saae.bridge.close" : "saae.bridge.open"),
+                342, 255, 92, 22, isOpen ? RED : CYAN, isOpen ? 0xff3b1818 : 0xff14343c, WHITE);
+        accentButton(BR_CALIBRATE, LangSAAE.tr("saae.bridge.calibrate"),
+                438, 255, 92, 22, !row.getBoolean("calibrated") ? GOLD : EDGE, 0xff122325,
+                !row.getBoolean("calibrated") ? GOLD : WHITE);
+        accentButton(BR_REPAIR, LangSAAE.tr("saae.bridge.repair"),
+                534, 255, 92, 22, row.getInteger("wear") > 0 ? GOLD : EDGE, 0xff122325,
+                row.getInteger("wear") > 0 ? GOLD : WHITE);
+        button(24, tr("detach"), 506, 286, 120, 21, false);
+    }
+
     private void merge(NBTTagCompound n) {
         label(tr("conflict"), 164, 64, 455, GOLD);
         label(tr("against") + " " + n.getString("otherPos"), 164, 85, 455, MUTED);
@@ -994,6 +1163,47 @@ public class GuiMultiControllerSA extends GuiContainer {
                     draftMaxBuckets.remove(fn);
                     DisposalActionSA.send(container.windowId, DisposalActionSA.ACT_REMOVE, fn, 0L);
                 }
+            } else if (id == BR_FEED) {
+                BridgeActionSA.send(container.windowId, container.data().getString("selected"), BridgeActionSA.ACT_TOGGLE_FEED, 0);
+            } else if (id == BR_AUTOCRAFT) {
+                BridgeActionSA.send(container.windowId, container.data().getString("selected"), BridgeActionSA.ACT_TOGGLE_AUTOCRAFT, 0);
+            } else if (id == BR_DRAIN) {
+                BridgeActionSA.send(container.windowId, container.data().getString("selected"), BridgeActionSA.ACT_TOGGLE_DRAIN, 0);
+            } else if (id == BR_POWER) {
+                BridgeActionSA.send(container.windowId, container.data().getString("selected"), BridgeActionSA.ACT_POWER, 0);
+            } else if (id == BR_OPEN_CLOSE) {
+                NBTTagCompound nd = container.data();
+                String sel = nd.getString("selected");
+                boolean isOpen = false;
+                for (int i = 0; i < 4; i++) {
+                    NBTTagCompound r = nd.getCompoundTag("row" + i);
+                    if (sel.equals(r.getString("id"))) {
+                        isOpen = r.getBoolean("open");
+                        break;
+                    }
+                }
+                BridgeActionSA.send(container.windowId, sel, isOpen ? BridgeActionSA.ACT_CLOSE : BridgeActionSA.ACT_OPEN, 0);
+            } else if (id == BR_CALIBRATE) {
+                BridgeActionSA.send(container.windowId, container.data().getString("selected"), BridgeActionSA.ACT_CALIBRATE, 0);
+            } else if (id == BR_REPAIR) {
+                BridgeActionSA.send(container.windowId, container.data().getString("selected"), BridgeActionSA.ACT_REPAIR, 0);
+            } else if (id == BR_BM_PREV || id == BR_BM_NEXT) {
+                NBTTagCompound nd = container.data();
+                String sel = nd.getString("selected");
+                int bmCount = 0;
+                for (int i = 0; i < 4; i++) {
+                    NBTTagCompound r = nd.getCompoundTag("row" + i);
+                    if (sel.equals(r.getString("id"))) {
+                        bmCount = r.getTagList("bookmarks", 10).tagCount();
+                        break;
+                    }
+                }
+                if (bmCount > 0) {
+                    bridgeBmIdx = (bridgeBmIdx + (id == BR_BM_NEXT ? 1 : bmCount - 1)) % bmCount;
+                    BridgeActionSA.send(container.windowId, sel, BridgeActionSA.ACT_SELECT_BOOKMARK, bridgeBmIdx);
+                }
+            } else if (id >= BR_GAS_BASE && id < BR_GAS_BASE + 6) {
+                BridgeActionSA.send(container.windowId, container.data().getString("selected"), BridgeActionSA.ACT_TOGGLE_GAS, id - BR_GAS_BASE);
             } else {
                 if (id < 8) {
                     id += thousandStep() ? ContainerMultiControllerSA.THOUSAND_BASE : isCtrlKeyDown() ? 40 : isShiftKeyDown() ? 8 : 0;

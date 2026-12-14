@@ -1007,6 +1007,33 @@ public final class SelfTestSAAE {
         boolean activeAfter = com.saae.util.CraftCheckSA.isLinkActive(lm, "k1");
         check(activeBefore && !activeAfter && lm.isEmpty() && !com.saae.util.CraftCheckSA.isInAnyCpu(null, null),
                 "0.1.40 CraftCheckSA tracks active ICraftingLink and auto-cleans finished links");
+
+        // 0.1.46 checks: Matter Compressor in CoreRecipesSA (liquid singular matter + capsules) & Bridge gateway NBT
+        List<com.sc.machine.MachineRecipe> compRecs = com.saae.pattern.CoreRecipesSA.recipes(com.sc.machine.MachineType.MATTER_COMPRESSOR);
+        boolean hasSmClot = false, hasCapsuleRec = false;
+        ItemStack capSample = com.sc.tileentity.TileEntityMachineSC.capsuleStack();
+        for (com.sc.machine.MachineRecipe r : compRecs) {
+            FluidPatternData pd = com.saae.pattern.CoreRecipesSA.pattern(r, 1);
+            if (pd != null && !pd.outputs.isEmpty()) {
+                if (com.saae.item.ItemFluidDropSA.fluidOf(pd.outputs.get(0)) == com.sc.init.ModFluids.singularMatter
+                        && !pd.inputs.isEmpty() && com.sc.item.ItemSingularClotSC.isClot(pd.inputs.get(0))) {
+                    hasSmClot = true;
+                }
+                if (capSample != null && capSample.isItemEqual(pd.outputs.get(0))) {
+                    hasCapsuleRec = true;
+                }
+            }
+        }
+        com.saae.tile.TileFactoryGatewaySA brGw = new com.saae.tile.TileFactoryGatewaySA();
+        brGw.toggleBridgeDrain();
+        brGw.toggleBridgeGas(2);
+        net.minecraft.nbt.NBTTagCompound brTag = new net.minecraft.nbt.NBTTagCompound();
+        brGw.writeToNBT(brTag);
+        com.saae.tile.TileFactoryGatewaySA brGw2 = new com.saae.tile.TileFactoryGatewaySA();
+        brGw2.readFromNBT(brTag);
+        check(com.saae.pattern.CoreRecipesSA.types().contains(com.sc.machine.MachineType.MATTER_COMPRESSOR)
+                        && hasSmClot && hasCapsuleRec && brGw2.bridgeDrain && brGw2.bridgeGasMask == (0x3F ^ (1 << 2)),
+                "0.1.46 Matter Compressor encoder recipes (liquid SM clot + capsules) & Bridge gateway NBT round-trip");
     }
 
     private static void insertion() {

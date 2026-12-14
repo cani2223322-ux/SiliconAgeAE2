@@ -197,6 +197,28 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
     private static FactoryMEJobsSC jobs(TileFactoryGatewaySA g) {
         return offset(g)==0 ? FactoryMEJobsSC.of((TileEntityFactoryAdvSC)g.plant()) : FactoryMEJobsSC.of((TileEntityFactorySC)g.plant());
     }
+    private TileFactoryGatewaySA reachableBridge(BridgeMember b) {
+        TileFactoryGatewaySA t = at(b.dim, b.x, b.y, b.z);
+        if (t == null || !t.online() || t.getActionableNode().getGrid() != grid() || !b.key.equals(t.gatewayId())) {
+            return null;
+        }
+        return t;
+    }
+
+    public boolean handleBridgeAction(EntityPlayer player, String bridgeId, int action, int arg) {
+        if (!active() || player == null || bridgeId == null || bridgeId.isEmpty() || !canConfigure(this, player)) {
+            return false;
+        }
+        Group g = group();
+        for (BridgeMember b : g.bridges) {
+            if (bridgeId.equals(b.key)) {
+                TileFactoryGatewaySA t = reachableBridge(b);
+                return t != null && t.performBridgeAction(player, action, arg);
+            }
+        }
+        return false;
+    }
+
     public String bind(TileFactoryGatewaySA t, EntityPlayer p) {
         if (!canConfigure(this, p) || !canConfigure(t, p))
             return "permission";
@@ -204,6 +226,36 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
             return "network";
         if (!active())
             return "passive";
+        if (t.hasBridgeTarget()) {
+            FactoryGroupsSA d = FactoryGroupsSA.get();
+            if (d.forBridge(t.gatewayId()) != null)
+                return "bound";
+            Group g = group();
+            com.sc.tileentity.TileEntityBridgeControllerSC ctrl = t.findBridge();
+            for (int i = g.bridges.size() - 1; i >= 0; i--) {
+                BridgeMember old = g.bridges.get(i);
+                TileFactoryGatewaySA oldGw = reachableBridge(old);
+                if (oldGw == null && old.dim == t.getWorldObj().provider.dimensionId
+                        && old.x == t.xCoord && old.y == t.yCoord && old.z == t.zCoord) {
+                    g.bridges.remove(i);
+                } else if (oldGw != null && ctrl != null && oldGw.findBridge() == ctrl) {
+                    return "bound";
+                }
+            }
+            BridgeMember b = new BridgeMember();
+            b.key = t.gatewayId();
+            b.dim = t.getWorldObj().provider.dimensionId;
+            b.x = t.xCoord;
+            b.y = t.yCoord;
+            b.z = t.zCoord;
+            if (ctrl != null && ctrl.getBridgeName() != null && !ctrl.getBridgeName().isEmpty()) {
+                b.name = ctrl.getBridgeName();
+            }
+            g.bridges.add(b);
+            t.grouped(true);
+            d.markDirty();
+            return "bridge.linked";
+        }
         if (offset(t)<0)
             return "unsupported";
         if (!hasJobApi(offset(t)))
@@ -797,9 +849,9 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
             break;
         }
         n.setInteger("count", g.members.size());
-        int[] counts = new int[4];
+        int[] counts = new int[5];
         List<Member> visible = new ArrayList<Member>();
-        int[] lengths = new int[4];
+        int[] lengths = new int[5];
         for (Member m : g.members) {
             int family = m.offset == CHEMISTRY ? 1 : m.offset == ELECTRONICS ? 2 : 0;
             counts[family]++;
@@ -807,9 +859,32 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
         }
         counts[3] = g.disposals.size();
         lengths[3] = g.disposalRules.size();
-        if (section >= 0 && (section >= 4 || counts[section] == 0)) {
+        counts[4] = g.bridges.size();
+        lengths[4] = g.bridges.size();
+        if (section >= 0 && (section >= 5 || counts[section] == 0)) {
             section = 0;
-            while (section < 3 && counts[section] == 0) section++;
+            while (section < 4 && counts[section] == 0) section++;
+        }
+        if (section == 4) {
+            n.setIntArray("families", counts);
+            n.setInteger("section", 4);
+            n.setInteger("start", 0);
+            n.setInteger("length", g.bridges.size());
+            n.setInteger("count", g.bridges.size());
+            n.setInteger("visible", g.bridges.size());
+            page = Math.max(0, Math.min(page, Math.max(0, (g.bridges.size() - 1) / 4)));
+            n.setInteger("page", page);
+            for (int i = 0; i < 4 && page * 4 + i < g.bridges.size(); i++) {
+                BridgeMember b = g.bridges.get(page * 4 + i);
+                TileFactoryGatewaySA t = reachableBridge(b);
+                NBTTagCompound row = t == null ? new NBTTagCompound() : t.bridgeSnapshot();
+                row.setString("id", b.key);
+                row.setString("name", b.name);
+                row.setBoolean("online", t != null && t.online());
+                row.setString("pos", b.dim + " / " + b.x + ", " + b.y + ", " + b.z);
+                n.setTag("row" + i, row);
+            }
+            return n;
         }
         if (section == 3) {
             IStorageGrid storage = grid() == null ? null : (IStorageGrid) grid().getCache(IStorageGrid.class);
@@ -930,6 +1005,13 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
         for (DisposalTank d : g.disposals) {
             if (d.key.equals(id)) {
                 d.name = name;
+                FactoryGroupsSA.get().markDirty();
+                return;
+            }
+        }
+        for (BridgeMember b : g.bridges) {
+            if (b.key.equals(id)) {
+                b.name = name;
                 FactoryGroupsSA.get().markDirty();
                 return;
             }
@@ -1064,6 +1146,13 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
                                 break;
                             }
                     }
+                    if (!found) {
+                        for (BridgeMember b : owner.bridges)
+                            if (reachableBridge(b) != null) {
+                                found = true;
+                                break;
+                            }
+                    }
                     if (found) result.add(owner);
                 }
         }
@@ -1097,6 +1186,12 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
             }
         }
         source.disposals.clear();
+        for (BridgeMember b : source.bridges) {
+            if (FactoryGroupsSA.get().forBridge(b.key) == source) {
+                g.bridges.add(b);
+            }
+        }
+        source.bridges.clear();
         for (DisposalRule r : source.disposalRules) {
             if (g.ruleFor(r.fluid) == null) {
                 g.disposalRules.add(r);
@@ -1151,6 +1246,18 @@ public class TileMultiControllerSA extends TileFactoryGatewaySA {
                 DisposalTank d = g.disposals.get(i);
                 if (d.key.equals(id)) {
                     g.disposals.remove(i);
+                    FactoryGroupsSA.get().markDirty();
+                    return;
+                }
+            }
+            for (int i = 0; i < g.bridges.size(); i++) {
+                BridgeMember b = g.bridges.get(i);
+                if (b.key.equals(id)) {
+                    TileFactoryGatewaySA t = reachableBridge(b);
+                    if (t != null) {
+                        t.grouped(false);
+                    }
+                    g.bridges.remove(i);
                     FactoryGroupsSA.get().markDirty();
                     return;
                 }

@@ -25,6 +25,7 @@ public class CommonProxySAAE implements IGuiHandler {
     public void init(FMLInitializationEvent e) {
         com.saae.gui.RenameFactorySA.register();
         com.saae.gui.DisposalActionSA.register();
+        com.saae.gui.BridgeActionSA.register();
         com.saae.gui.FluidTerminalNetSA.register();
         com.saae.gui.InterfaceTerminalNetSA.register();
         com.saae.gui.EncoderNetSA.register();
@@ -55,6 +56,9 @@ public class CommonProxySAAE implements IGuiHandler {
         if ((id == ModSAAE.GUI_GATEWAY || id == ModSAAE.GUI_GATEWAY_ORES) && te instanceof com.saae.tile.TileFactoryGatewaySA) {
             return new com.saae.gui.ContainerFactoryGatewaySA(p.inventory, (com.saae.tile.TileFactoryGatewaySA) te,
                     id == ModSAAE.GUI_GATEWAY_ORES);
+        }
+        if (id == ModSAAE.GUI_GATEWAY_BRIDGE && te instanceof com.saae.tile.TileFactoryGatewaySA) {
+            return new com.saae.gui.ContainerBridgeGatewaySA((com.saae.tile.TileFactoryGatewaySA) te);
         }
         if (id >= ModSAAE.GUI_FLUID_TERMINAL && id < ModSAAE.GUI_FLUID_TERMINAL + 6
                 && te instanceof appeng.api.parts.IPartHost) {

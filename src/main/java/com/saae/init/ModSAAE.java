@@ -23,6 +23,7 @@ import net.minecraftforge.oredict.ShapelessOreRecipe;
 public final class ModSAAE {
 
     public static final int GUI_INTERFACE = 0, GUI_ENCODER = 1, GUI_GATEWAY = 2, GUI_GATEWAY_ORES = 3, GUI_MULTI = 4,
+            GUI_GATEWAY_BRIDGE = 5,
             GUI_FLUID_TERMINAL = 10, GUI_INTERFACE_PART = 20, GUI_IFACE_TERMINAL = 30,
             GUI_MULTITOOL_AIR = 40, GUI_MULTITOOL_NET = 41;
 

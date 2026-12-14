@@ -478,7 +478,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
         List<ItemStack> reqTools = data == null ? java.util.Collections.<ItemStack>emptyList()
                 : com.saae.pattern.CoreRecipesSA.toolsFor(data);
         int runs = data == null ? 1 : Math.max(1, data.runs);
-        int target = target(fluids, table, reqTools, runs);
+        int target = target(fluids, table, reqTools, runs, data);
         if (noMachine != (target < 0)) {
             noMachine = target < 0;
             markDirty();
@@ -577,7 +577,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
     /** A job went to the machine on side `dir`: its runs are watched (only the core's machines count them). */
     void watch(int dir, FluidPatternData d) {
         com.sc.tileentity.TileEntityMachineSC m = machineAt(dir);
-        if (m == null || d == null) {
+        if (m == null || d == null || m.getMachineType() == com.sc.machine.MachineType.MATTER_COMPRESSOR) {
             return;
         }
         if (seenRuns[dir] < 0) {
@@ -1055,7 +1055,8 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
                 foreignIdle[dir] = 0;
                 continue;
             }
-            boolean took = collectFluids(m, wantFl, all, fluidStore, src);
+            boolean took = collectFluidDrops(m, want, items, src);
+            took |= collectFluids(m, wantFl, all, fluidStore, src);
             for (int slot = com.sc.tileentity.TileEntityMachineSC.INPUT_SLOTS;
                  slot < com.sc.tileentity.TileEntityMachineSC.INPUT_SLOTS + com.sc.tileentity.TileEntityMachineSC.OUTPUT_SLOTS; slot++) {
                 ItemStack s = m.getStackInSlot(slot);
@@ -1090,7 +1091,10 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
                 collected = Math.min(collected + moved, 32767);
                 took = true;
             }
-            if (!took && oldest(dir) == null && !hasRepeat(dir) && (sendTo != dir || !isBusy())) {
+            boolean compBusy = m.getMachineType() == com.sc.machine.MachineType.MATTER_COMPRESSOR
+                    && (m.getMatter() > 0 || hasInputItems(m)
+                        || (m.getOutputTankB() != null && m.getOutputTankB().getFluidAmount() > 0));
+            if (!took && !compBusy && oldest(dir) == null && !hasRepeat(dir) && (sendTo != dir || !isBusy())) {
                 want.clear();                                 // its runs are all done and nothing more came: taken by hand
                 wantFl.clear();
                 scrapOwed[dir] = 0;
@@ -1146,6 +1150,70 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
                 collected = Math.min(collected + moved, 32767);
                 took = true;
             }
+        }
+        return took;
+    }
+
+    private static boolean hasInputItems(com.sc.tileentity.TileEntityMachineSC m) {
+        for (int s = 0; s < com.sc.tileentity.TileEntityMachineSC.INPUT_SLOTS; s++) {
+            ItemStack st = m.getStackInSlot(s);
+            if (st != null && st.stackSize > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Collects fluids from a machine's output tanks as ItemFluidDropSA items into the ME item network
+     * when a crafting pattern explicitly outputs a fluid drop (e.g., Matter Compressor -> liquid Singular Matter).
+     */
+    private boolean collectFluidDrops(com.sc.tileentity.TileEntityMachineSC m, List<ItemStack> want,
+                                      IMEMonitor<IAEItemStack> items, MachineSource src) {
+        if (want.isEmpty()) {
+            return false;
+        }
+        boolean took = false;
+        for (net.minecraftforge.fluids.FluidTank tank : new net.minecraftforge.fluids.FluidTank[]{m.getOutputTankA(), m.getOutputTankB()}) {
+            FluidStack in = tank.getFluid();
+            if (in == null || in.amount <= 0) {
+                continue;
+            }
+            ItemStack dropWant = null;
+            for (ItemStack w : want) {
+                net.minecraftforge.fluids.Fluid wf = ItemFluidDropSA.fluidOf(w);
+                if (wf != null && wf == in.getFluid()) {
+                    dropWant = w;
+                    break;
+                }
+            }
+            if (dropWant == null) {
+                continue;
+            }
+            int n = Math.min(in.amount, dropWant.stackSize);
+            if (n <= 0) {
+                continue;
+            }
+            IAEItemStack dropStack = AEApi.instance().storage().createItemStack(ItemFluidDropSA.of(in.getFluid(), 1));
+            if (dropStack == null) {
+                continue;
+            }
+            dropStack.setStackSize(n);
+            IAEItemStack left = items.injectItems(dropStack, Actionable.MODULATE, src);
+            int moved = n - (left == null ? 0 : (int) left.getStackSize());
+            if (moved <= 0) {
+                continue;
+            }
+            tank.drain(moved, true);
+            dropWant.stackSize -= moved;
+            if (dropWant.stackSize <= 0) {
+                want.remove(dropWant);
+            }
+            collectedMb = (int) Math.min((long) collectedMb + moved, Integer.MAX_VALUE);
+            took = true;
+        }
+        if (took) {
+            m.markDirty();
         }
         return took;
     }
@@ -1545,12 +1613,22 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
     }
 
     int target(List<FluidStack> fluids, InventoryCrafting table, List<ItemStack> reqTools, int runs) {
+        return target(fluids, table, reqTools, runs, null);
+    }
+
+    int target(List<FluidStack> fluids, InventoryCrafting table, List<ItemStack> reqTools, int runs, FluidPatternData data) {
         int best = -1, bestLoad = Integer.MAX_VALUE;
+        int wantCompLiquid = compressorLiquidNeed(data);
         for (int k = 0; k < 6; k++) {                         // the least loaded of those that take it; ties - in turn
             int dir = (lastSide + 1 + k) % 6;
             ForgeDirection fd = ForgeDirection.getOrientation(dir);
             if (takes(fd, fluids, table)) {
                 com.sc.tileentity.TileEntityMachineSC m = machineAt(dir);
+                if (m != null && m.getMachineType() == com.sc.machine.MachineType.MATTER_COMPRESSOR && wantCompLiquid != 0) {
+                    if ((wantCompLiquid > 0) != m.isMatterLiquid()) {
+                        continue;                             // liquid vs capsule mode mismatch
+                    }
+                }
                 if (m != null && !reqTools.isEmpty() && !ensureToolsForJob(dir, m, reqTools, runs)) {
                     continue;
                 }
@@ -1574,6 +1652,20 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
             lastSide = best;
         }
         return best;
+    }
+
+    /** +1 if pattern outputs fluid drop (needs liquid mode), -1 if it outputs matter capsule (needs capsule mode), 0 otherwise. */
+    private static int compressorLiquidNeed(FluidPatternData data) {
+        if (data == null || data.outputs == null) {
+            return 0;
+        }
+        ItemStack cap = com.sc.tileentity.TileEntityMachineSC.capsuleStack();
+        for (ItemStack o : data.outputs) {
+            if (o == null) continue;
+            if (ItemFluidDropSA.fluidOf(o) != null) return 1;
+            if (cap != null && cap.isItemEqual(o)) return -1;
+        }
+        return 0;
     }
 
     /** The side the last job went to (the next tie goes past it). */
@@ -1910,8 +2002,30 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
     private final IMEInventoryHandler<IAEItemStack> tokenHandler = new IMEInventoryHandler<IAEItemStack>() {
         @Override
         public IAEItemStack injectItems(IAEItemStack in, Actionable mode, BaseActionSource src) {
-            if (in != null && ItemFluidDropSA.isToken(in.getItemStack())) {
+            if (in == null) {
                 return null;
+            }
+            if (ItemFluidDropSA.isToken(in.getItemStack())) {
+                return null;
+            }
+            net.minecraftforge.fluids.Fluid f = ItemFluidDropSA.fluidOf(in.getItemStack());
+            if (f != null) {
+                IMEMonitor<IAEFluidStack> fs = fluidStore();
+                if (fs == null) {
+                    return in;
+                }
+                IAEFluidStack fl = AEApi.instance().storage().createFluidStack(new FluidStack(f, 1));
+                if (fl == null) {
+                    return in;
+                }
+                fl.setStackSize(in.getStackSize());
+                IAEFluidStack left = fs.injectItems(fl, mode, src);
+                if (left == null || left.getStackSize() <= 0) {
+                    return null;
+                }
+                IAEItemStack rem = in.copy();
+                rem.setStackSize(left.getStackSize());
+                return rem;
             }
             return in;
         }
@@ -1947,7 +2061,7 @@ public class TilePatternInterfaceSA extends TileEntity implements IInventory, IG
 
         @Override
         public boolean canAccept(IAEItemStack s) {
-            return s != null && ItemFluidDropSA.isToken(s.getItemStack());
+            return s != null && (ItemFluidDropSA.isToken(s.getItemStack()) || ItemFluidDropSA.fluidOf(s.getItemStack()) != null);
         }
 
         @Override

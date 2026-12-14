@@ -117,6 +117,13 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     public int sputterTarget;
     /** Auto-craft missing raw materials (1 stack), feed fluids (4 buckets), and tools via AE2 when empty in ME. */
     public boolean autoCraft;
+    /** Bridge mode: drain gases from the attached bridge back into ME instead of feeding. */
+    public boolean bridgeDrain;
+    /** Bridge mode: bitmask of enabled gases (bits 0..5 = He, Ar, Kr, D, D2O, SM). */
+    public int bridgeGasMask = 0x3F;
+    /** Bridge mode: cached ME fluid stock for the 6 bridge gases (mB). */
+    public final long[] bridgeMeHas = new long[6];
+    private com.sc.tileentity.TileEntityBridgeControllerSC bridge;
     static final int SUPPLY_ITEM_BATCH = MATERIAL_KEEP;
     static final int SUPPLY_LOW_THRESHOLD = 16;
     static final int SUPPLY_FLUID_BATCH = 4 * BUCKET;
@@ -132,6 +139,8 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
     private int cachedToolMeMask;
     private java.util.concurrent.Future<appeng.api.networking.crafting.ICraftingJob> supplyJob;
     private String supplyAskedKey;
+    private ItemStack supplyAskedSample;
+    private int supplyAskedAmount;
     private final java.util.Map<String, Long> supplyCooldownUntil = new java.util.HashMap<String, Long>();
 
     /** Pending result and requested stock: pieces for items, mB and buckets respectively for fluids. */
@@ -176,6 +185,281 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             }
         }
         return null;
+    }
+
+    /** Adjacent Ground / Space Bridge controller (directly or via any linked bridge part such as a Gas Port). */
+    public com.sc.tileentity.TileEntityBridgeControllerSC bridge() {
+        return bridge;
+    }
+
+    public boolean hasBridgeTarget() {
+        return plant == null && findBridge() != null;
+    }
+
+    public com.sc.tileentity.TileEntityBridgeControllerSC findBridge() {
+        if (worldObj == null) {
+            return null;
+        }
+        for (ForgeDirection d : ForgeDirection.VALID_DIRECTIONS) {
+            int x = xCoord + d.offsetX, y = yCoord + d.offsetY, z = zCoord + d.offsetZ;
+            TileEntity te = worldObj.blockExists(x, y, z) ? worldObj.getTileEntity(x, y, z) : null;
+            if (te instanceof com.sc.tileentity.TileEntityBridgeControllerSC) {
+                return (com.sc.tileentity.TileEntityBridgeControllerSC) te;
+            }
+            if (te instanceof com.sc.tileentity.IBridgePartSC) {
+                int[] pos = ((com.sc.tileentity.IBridgePartSC) te).controllerPos();
+                if (pos != null && pos.length == 3 && worldObj.blockExists(pos[0], pos[1], pos[2])) {
+                    TileEntity ctrl = worldObj.getTileEntity(pos[0], pos[1], pos[2]);
+                    if (ctrl instanceof com.sc.tileentity.TileEntityBridgeControllerSC
+                            && ((com.sc.tileentity.TileEntityBridgeControllerSC) ctrl).countsPart(x, y, z)) {
+                        return (com.sc.tileentity.TileEntityBridgeControllerSC) ctrl;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    public void toggleBridgeDrain() {
+        bridgeDrain = !bridgeDrain;
+        markDirty();
+    }
+
+    public void toggleBridgeGas(int index) {
+        if (index >= 0 && index < com.sc.bridge.BridgeMathSC.GASES.length) {
+            bridgeGasMask ^= (1 << index);
+            markDirty();
+        }
+    }
+
+    /** Full live status snapshot of the attached Ground / Space Bridge for the Gateway and Multicontroller GUIs. */
+    public NBTTagCompound bridgeSnapshot() {
+        NBTTagCompound n = new NBTTagCompound();
+        com.sc.tileentity.TileEntityBridgeControllerSC b = bridge != null && !bridge.isInvalid() ? bridge : findBridge();
+        n.setBoolean("online", online());
+        n.setBoolean("grouped", grouped);
+        n.setBoolean("feed", feed);
+        n.setBoolean("autoCraft", autoCraft);
+        n.setBoolean("drain", bridgeDrain);
+        n.setInteger("gasMask", bridgeGasMask);
+        n.setBoolean("hasBridge", b != null);
+        if (b == null) {
+            return n;
+        }
+        com.sc.bridge.BridgeStructureSC.Scan sc = b.getScan();
+        n.setBoolean("valid", sc != null && sc.valid);
+        n.setInteger("kind", b.bridgeKind());
+        n.setString("bridgeName", b.getBridgeName() == null ? "" : b.getBridgeName());
+        n.setString("bridgePos", (b.getWorldObj() == null ? 0 : b.getWorldObj().provider.dimensionId)
+                + " / " + b.xCoord + ", " + b.yCoord + ", " + b.zCoord);
+        n.setBoolean("powerOn", b.isPowerOn());
+        n.setBoolean("open", b.isOpen());
+        n.setInteger("lifeLeft", b.getLifeLeft());
+        n.setInteger("coolTicks", b.getCoolTicks());
+        n.setBoolean("calibrated", b.isCalibrated());
+        n.setBoolean("overheat", b.isOverheatLocked());
+        n.setBoolean("gasOut", b.isGasOut());
+        n.setInteger("stability", b.getStability());
+        n.setInteger("wear", b.getWear());
+        n.setInteger("heat", b.getHeat());
+        n.setLong("eu", b.capacitorEnergy());
+        n.setLong("euMax", b.capacitorMax());
+        int gasCount = com.sc.bridge.BridgeMathSC.GASES.length;
+        int[] tanks = new int[gasCount];
+        int[] caps = new int[gasCount];
+        for (int i = 0; i < gasCount; i++) {
+            tanks[i] = b.tankAmount(i);
+            caps[i] = b.tankCapacity(i);
+            n.setLong("me" + i, i < bridgeMeHas.length ? bridgeMeHas[i] : 0L);
+        }
+        n.setIntArray("tanks", tanks);
+        n.setIntArray("caps", caps);
+        int[] tgt = b.getTarget();
+        boolean hasTgt = tgt != null && tgt.length >= 4 && (tgt[0] != 0 || tgt[2] != 0 || tgt[1] != com.sc.tileentity.TileEntityBridgeControllerSC.AUTO_Y);
+        n.setBoolean("targetSet", hasTgt);
+        if (tgt != null && tgt.length >= 4) {
+            n.setInteger("tx", tgt[0]);
+            n.setInteger("ty", tgt[1]);
+            n.setInteger("tz", tgt[2]);
+            n.setInteger("tdim", tgt[3]);
+        }
+        NBTTagList bmList = new NBTTagList();
+        List<NBTTagCompound> bms = b.getBookmarks();
+        if (bms != null) {
+            for (NBTTagCompound bm : bms) {
+                if (bm != null) {
+                    bmList.appendTag(bm.copy());
+                }
+            }
+        }
+        n.setTag("bookmarks", bmList);
+        return n;
+    }
+
+    /** Executes a bridge gateway / multicontroller action with ME security + bridge permission checks. */
+    public boolean performBridgeAction(EntityPlayer player, int action, int arg) {
+        if (player == null || !canConfigure(this, player)) {
+            return false;
+        }
+        switch (action) {
+            case com.saae.gui.BridgeActionSA.ACT_TOGGLE_FEED:
+                feed = !feed;
+                markDirty();
+                return true;
+            case com.saae.gui.BridgeActionSA.ACT_TOGGLE_AUTOCRAFT:
+                autoCraft = !autoCraft;
+                supplyCooldownUntil.clear();
+                markDirty();
+                return true;
+            case com.saae.gui.BridgeActionSA.ACT_TOGGLE_DRAIN:
+                toggleBridgeDrain();
+                return true;
+            case com.saae.gui.BridgeActionSA.ACT_TOGGLE_GAS:
+                toggleBridgeGas(arg);
+                return true;
+            default:
+                break;
+        }
+        com.sc.tileentity.TileEntityBridgeControllerSC b = bridge != null && !bridge.isInvalid() ? bridge : findBridge();
+        if (b == null) {
+            return false;
+        }
+        if (!b.allowed(player)) {
+            player.addChatMessage(new net.minecraft.util.ChatComponentTranslation("sc.bridge.refuse.access", b.getOwner()));
+            return false;
+        }
+        switch (action) {
+            case com.saae.gui.BridgeActionSA.ACT_POWER:
+                b.setPowerOn(!b.isPowerOn());
+                return true;
+            case com.saae.gui.BridgeActionSA.ACT_OPEN:
+                b.tryOpen(player);
+                return true;
+            case com.saae.gui.BridgeActionSA.ACT_CLOSE:
+                if (b.isOpen()) {
+                    b.closePortal("sc.bridge.journal.closed");
+                }
+                return true;
+            case com.saae.gui.BridgeActionSA.ACT_CALIBRATE:
+                b.calibrate(player);
+                return true;
+            case com.saae.gui.BridgeActionSA.ACT_REPAIR:
+                b.repair(player);
+                return true;
+            case com.saae.gui.BridgeActionSA.ACT_SELECT_BOOKMARK: {
+                List<NBTTagCompound> bms = b.getBookmarks();
+                if (bms != null && arg >= 0 && arg < bms.size()) {
+                    int[] p = bms.get(arg).getIntArray("p");
+                    if (p != null && p.length >= 4) {
+                        b.setTarget(p[0], p[1], p[2], p[3]);
+                        return true;
+                    }
+                }
+                return false;
+            }
+            default:
+                return false;
+        }
+    }
+
+    /** Feeds all 6 gases from ME (with optional AE2 autocraft) or drains them back into ME for an attached Bridge. */
+    private void workBridge(IGrid g, IStorageGrid sg) {
+        if (bridge == null || bridge.isInvalid() || g == null || sg == null) {
+            return;
+        }
+        IMEMonitor<IAEFluidStack> fluids = sg.getFluidInventory();
+        for (int i = 0; i < com.sc.bridge.BridgeMathSC.GASES.length; i++) {
+            Fluid f = com.sc.bridge.BridgeMathSC.GASES[i].fluidOf();
+            bridgeMeHas[i] = fluids == null || f == null ? 0L : has(fluids, f);
+        }
+        pollSupplyJob(g);
+        if (fluids == null) {
+            return;
+        }
+        MachineSource src = new MachineSource(this);
+        if (bridgeDrain) {
+            if (!bridge.isGasOut()) {
+                return;
+            }
+            for (int i = 0; i < com.sc.bridge.BridgeMathSC.GASES.length; i++) {
+                if ((bridgeGasMask & (1 << i)) == 0) {
+                    continue;
+                }
+                Fluid f = com.sc.bridge.BridgeMathSC.GASES[i].fluidOf();
+                if (f == null) {
+                    continue;
+                }
+                int avail = bridge.drainTank(i, BYPRODUCT_STEP, false);
+                if (avail <= 0) {
+                    continue;
+                }
+                IAEFluidStack left = fluids.injectItems(
+                        AEApi.instance().storage().createFluidStack(new FluidStack(f, avail)),
+                        Actionable.MODULATE, src);
+                int moved = avail - (left == null ? 0 : (int) left.getStackSize());
+                if (moved > 0) {
+                    bridge.drainTank(i, moved, true);
+                    bridgeMeHas[i] += moved;
+                }
+            }
+            return;
+        }
+        if (!feed) {
+            return;
+        }
+        for (int i = 0; i < com.sc.bridge.BridgeMathSC.GASES.length; i++) {
+            if ((bridgeGasMask & (1 << i)) == 0) {
+                continue;
+            }
+            Fluid f = com.sc.bridge.BridgeMathSC.GASES[i].fluidOf();
+            if (f == null) {
+                continue;
+            }
+            int room = bridge.fillTank(i, BYPRODUCT_STEP, false);
+            if (room <= 0) {
+                continue;
+            }
+            IAEFluidStack got = fluids.extractItems(
+                    AEApi.instance().storage().createFluidStack(new FluidStack(f, room)),
+                    Actionable.MODULATE, src);
+            if (got != null && got.getStackSize() > 0) {
+                int amount = (int) got.getStackSize();
+                int used = bridge.fillTank(i, amount, true);
+                if (used < amount) {
+                    fluids.injectItems(
+                            AEApi.instance().storage().createFluidStack(new FluidStack(f, amount - used)),
+                            Actionable.MODULATE, src);
+                }
+                bridgeMeHas[i] = Math.max(0L, bridgeMeHas[i] - used);
+            }
+        }
+        if (autoCraft && supplyJob == null) {
+            appeng.api.networking.crafting.ICraftingGrid cg =
+                    (appeng.api.networking.crafting.ICraftingGrid) g.getCache(appeng.api.networking.crafting.ICraftingGrid.class);
+            if (cg != null) {
+                for (int i = 0; i < com.sc.bridge.BridgeMathSC.GASES.length; i++) {
+                    if ((bridgeGasMask & (1 << i)) == 0) {
+                        continue;
+                    }
+                    Fluid f = com.sc.bridge.BridgeMathSC.GASES[i].fluidOf();
+                    if (f == null) {
+                        continue;
+                    }
+                    int room = bridge.tankCapacity(i) - bridge.tankAmount(i);
+                    if (room < BUCKET || has(fluids, f) >= BUCKET) {
+                        continue;
+                    }
+                    int want = Math.min(SUPPLY_FLUID_BATCH, (room / BUCKET) * BUCKET);
+                    if (want <= 0) {
+                        continue;
+                    }
+                    ItemStack drop = ItemFluidDropSA.of(f, 1);
+                    if (requestSupplyCraft(g, cg, "fluid:" + f.getName(), drop, want, src)) {
+                        return;
+                    }
+                }
+            }
+        }
     }
 
     /** The plant's name for the screen ("" - none). */
@@ -739,6 +1023,25 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
                     }
                 }
             } else if (supplyAskedKey != null) {
+                int fallback = supplyAskedKey.startsWith("fluid:")
+                        ? (supplyAskedAmount > BUCKET ? BUCKET : 0)
+                        : (supplyAskedAmount > 16 ? 16 : 0);
+                if (fallback > 0 && supplyAskedSample != null) {
+                    appeng.api.networking.crafting.ICraftingGrid cg =
+                            (appeng.api.networking.crafting.ICraftingGrid) g.getCache(appeng.api.networking.crafting.ICraftingGrid.class);
+                    IAEItemStack req = cg == null ? null : AEApi.instance().storage().createItemStack(supplyAskedSample);
+                    if (req != null) {
+                        req.setStackSize(fallback);
+                        supplyAskedAmount = fallback;
+                        supplyJob = cg.beginCraftingJob(worldObj, g, new MachineSource(this), req,
+                                new appeng.api.networking.crafting.ICraftingCallback() {
+                                    @Override
+                                    public void calculationComplete(appeng.api.networking.crafting.ICraftingJob j2) {
+                                    }
+                                });
+                        return;
+                    }
+                }
                 supplyCooldownUntil.put(supplyAskedKey, now + SUPPLY_COOLDOWN_FAIL);
             }
         } catch (Exception e) {
@@ -748,6 +1051,8 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         }
         supplyJob = null;
         supplyAskedKey = null;
+        supplyAskedSample = null;
+        supplyAskedAmount = 0;
     }
 
     private boolean requestSupplyCraft(IGrid g, appeng.api.networking.crafting.ICraftingGrid cg,
@@ -774,6 +1079,8 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         IAEItemStack req = probe.copy();
         req.setStackSize(amount);
         supplyAskedKey = key;
+        supplyAskedSample = sample.copy();
+        supplyAskedAmount = amount;
         supplyJob = cg.beginCraftingJob(worldObj, g, src, req, new appeng.api.networking.crafting.ICraftingCallback() {
             @Override
             public void calculationComplete(appeng.api.networking.crafting.ICraftingJob job) {
@@ -1063,8 +1370,13 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
             g.postEvent(new MENetworkCellArrayUpdate());
         }
         if (plant == null) {
+            bridge = findBridge();
+            if (bridge != null && online() && g != null) {
+                workBridge(g, (IStorageGrid) g.getCache(IStorageGrid.class));
+            }
             return;
         }
+        bridge = null;
         if (!online()) {
             giveBack();                                       // no network: the plant runs on its own
             return;
@@ -1986,6 +2298,8 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         feedOre = t.getBoolean("FeedOre");
         byproducts = t.getBoolean("Byproducts");
         autoCraft = t.getBoolean("AutoCraft");
+        bridgeDrain = t.getBoolean("BridgeDrain");
+        bridgeGasMask = t.hasKey("BridgeGasMask") ? (t.getInteger("BridgeGasMask") & 0x3F) : 0x3F;
         sputterTarget = Math.max(0, Math.min(2, t.getInteger("SputterTarget")));
         saved = t.hasKey("Saved") ? t.getLong("Saved") : -1;
         forced = t.getLong("Forced");
@@ -2023,6 +2337,8 @@ public class TileFactoryGatewaySA extends TileEntity implements IGridBlock, ICra
         t.setBoolean("FeedOre", feedOre);
         t.setBoolean("Byproducts", byproducts);
         t.setBoolean("AutoCraft", autoCraft);
+        t.setBoolean("BridgeDrain", bridgeDrain);
+        t.setInteger("BridgeGasMask", bridgeGasMask);
         t.setInteger("SputterTarget", sputterTarget);
         if (saved >= 0) {
             t.setLong("Saved", saved);

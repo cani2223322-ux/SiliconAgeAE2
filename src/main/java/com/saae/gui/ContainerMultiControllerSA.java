@@ -30,6 +30,17 @@ public class ContainerMultiControllerSA extends Container {
         renamePlayer=null;
     }
 
+    void handleBridgeAction(EntityPlayer player, BridgeActionSA msg) {
+        if (player == null || !canInteractWith(player) || !TileFactoryGatewaySA.canConfigure(tile, player)) {
+            return;
+        }
+        String targetId = (msg.bridgeId == null || msg.bridgeId.isEmpty()) ? selected : msg.bridgeId;
+        if (!targetId.isEmpty()) {
+            tile.handleBridgeAction(player, targetId, msg.action, msg.arg);
+            detectAndSendChanges();
+        }
+    }
+
     void handleDisposalAction(EntityPlayer player, DisposalActionSA msg) {
         if (player == null || !canInteractWith(player) || !TileFactoryGatewaySA.canConfigure(tile, player)) {
             return;
@@ -143,7 +154,7 @@ public class ContainerMultiControllerSA extends Container {
         if (!canInteractWith(p) || !TileFactoryGatewaySA.canConfigure(tile, p))
             return false;
         NBTTagCompound n = data();
-        if (button >= 50 && button <= 53 && other.isEmpty()) {
+        if (button >= 50 && button <= 54 && other.isEmpty()) {
             int[] counts = n.getIntArray("families");
             if (counts.length <= button - 50 || counts[button - 50] == 0) return false;
             section = button - 50;

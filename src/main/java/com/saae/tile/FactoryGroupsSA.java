@@ -127,6 +127,33 @@ public class FactoryGroupsSA extends WorldSavedData {
         }
     }
 
+    static final class BridgeMember {
+        String key, name = "";
+        int dim, x, y, z;
+
+        NBTTagCompound save() {
+            NBTTagCompound n = new NBTTagCompound();
+            n.setString("key", key);
+            n.setString("name", name);
+            n.setInteger("dim", dim);
+            n.setInteger("x", x);
+            n.setInteger("y", y);
+            n.setInteger("z", z);
+            return n;
+        }
+
+        static BridgeMember load(NBTTagCompound n) {
+            BridgeMember b = new BridgeMember();
+            b.key = n.getString("key");
+            b.name = n.getString("name");
+            b.dim = n.getInteger("dim");
+            b.x = n.getInteger("x");
+            b.y = n.getInteger("y");
+            b.z = n.getInteger("z");
+            return b;
+        }
+    }
+
     static final class DisposalRule {
         String fluid = "";
         int maxBuckets;
@@ -168,6 +195,7 @@ public class FactoryGroupsSA extends WorldSavedData {
         boolean disposalEven = true;
         final List<DisposalTank> disposals = new ArrayList<DisposalTank>();
         final List<DisposalRule> disposalRules = new ArrayList<DisposalRule>();
+        final List<BridgeMember> bridges = new ArrayList<BridgeMember>();
 
         DisposalRule ruleFor(String fluid) {
             if (fluid == null || fluid.isEmpty()) {
@@ -211,6 +239,9 @@ public class FactoryGroupsSA extends WorldSavedData {
             NBTTagList rList = new NBTTagList();
             for (DisposalRule r : disposalRules) rList.appendTag(r.save());
             n.setTag("dRules", rList);
+            NBTTagList bList = new NBTTagList();
+            for (BridgeMember b : bridges) bList.appendTag(b.save());
+            n.setTag("bridges", bList);
             return n;
         }
         static Group load(NBTTagCompound n) {
@@ -237,6 +268,10 @@ public class FactoryGroupsSA extends WorldSavedData {
                 NBTTagList rList = n.getTagList("dRules", 10);
                 for (int i = 0; i < rList.tagCount(); i++) g.disposalRules.add(DisposalRule.load(rList.getCompoundTagAt(i)));
             }
+            if (n.hasKey("bridges")) {
+                NBTTagList bList = n.getTagList("bridges", 10);
+                for (int i = 0; i < bList.tagCount(); i++) g.bridges.add(BridgeMember.load(bList.getCompoundTagAt(i)));
+            }
             return g;
         }
     }
@@ -253,6 +288,14 @@ public class FactoryGroupsSA extends WorldSavedData {
             for (Group g : groups.values())
                 for (DisposalTank d : g.disposals)
                     if (key.equals(d.key))
+                        return g;
+        return null;
+    }
+    Group forBridge(String key) {
+        if (key != null && !key.isEmpty())
+            for (Group g : groups.values())
+                for (BridgeMember b : g.bridges)
+                    if (key.equals(b.key))
                         return g;
         return null;
     }

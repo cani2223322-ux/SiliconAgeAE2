@@ -50,6 +50,9 @@ public final class CoreRecipesSA {
         if (t != null && t.isSmelter()) {
             return smelterRecipes(t);
         }
+        if (t == MachineType.MATTER_COMPRESSOR) {
+            return compressorRecipes();
+        }
         List<MachineRecipe> out = new ArrayList<MachineRecipe>();
         List<MachineRecipe> all = RecipeRegistry.recipesFor(t);
         if (all == null) {
@@ -136,6 +139,90 @@ public final class CoreRecipesSA {
 
     private static int cmpInt(int a, int b) {
         return a < b ? -1 : (a == b ? 0 : 1);
+    }
+
+    private static List<MachineRecipe> cachedCompressor;
+
+    /**
+     * Matter Compressor has no RecipeRegistry entries (it converts any valid mass or singularity clots).
+     * Expose convenient liquid singular-matter and compressed-capsule recipes for the Pattern Encoder.
+     */
+    private static synchronized List<MachineRecipe> compressorRecipes() {
+        if (cachedCompressor != null) {
+            return cachedCompressor;
+        }
+        List<MachineRecipe> out = new ArrayList<MachineRecipe>();
+        int perCap = com.sc.tileentity.TileEntityMachineSC.MATTER_PER_CAPSULE;
+        int smPerCap = com.sc.tileentity.TileEntityMachineSC.SM_PER_CAPSULE;
+        int smPerClot = com.sc.item.ItemSingularClotSC.SM_PER_CLOT;
+        int ticks = com.sc.tileentity.TileEntityMachineSC.COMPRESS_TICKS;
+
+        List<ItemStack> massSamples = new ArrayList<ItemStack>();
+        massSamples.add(new ItemStack(net.minecraft.init.Blocks.cobblestone));
+        for (String ore : new String[]{"blockLead", "blockTungsten", "blockTantalum", "blockHafnium"}) {
+            List<ItemStack> found = OreDictionary.getOres(ore);
+            if (!found.isEmpty() && found.get(0) != null && found.get(0).getItemDamage() != OreDictionary.WILDCARD_VALUE) {
+                massSamples.add(found.get(0).copy());
+            }
+        }
+        massSamples.add(new ItemStack(net.minecraft.init.Blocks.iron_block));
+        massSamples.add(new ItemStack(net.minecraft.init.Blocks.gold_block));
+        massSamples.add(new ItemStack(net.minecraft.init.Blocks.dirt));
+
+        // 1. Liquid Singular Matter mode (output as ItemFluidDropSA for AE2 autocrafting & bridge gas supply)
+        if (com.sc.init.ModFluids.singularMatter != null && com.saae.init.ModSAAE.drop != null) {
+            if (com.sc.init.ModItems.singularClot != null) {
+                ItemStack clot = new ItemStack(com.sc.init.ModItems.singularClot, 1);
+                ItemStack smDrop = com.saae.item.ItemFluidDropSA.of(com.sc.init.ModFluids.singularMatter, smPerClot);
+                MachineRecipe mr = new MachineRecipe(MachineType.MATTER_COMPRESSOR, new ItemStack[]{clot}, null, null,
+                        new ItemStack[]{smDrop}, null, null, 20, 0F);
+                if (usable(mr)) {
+                    out.add(mr);
+                }
+            }
+            for (ItemStack sample : massSamples) {
+                int mass = com.sc.tileentity.TileEntityMachineSC.matterMass(sample);
+                if (mass <= 0) {
+                    continue;
+                }
+                int count = (perCap + mass - 1) / mass;
+                if (count > 64) {
+                    continue;
+                }
+                ItemStack in = sample.copy();
+                in.stackSize = count;
+                ItemStack smDrop = com.saae.item.ItemFluidDropSA.of(com.sc.init.ModFluids.singularMatter, smPerCap);
+                MachineRecipe mr = new MachineRecipe(MachineType.MATTER_COMPRESSOR, new ItemStack[]{in}, null, null,
+                        new ItemStack[]{smDrop}, null, null, ticks, 0F);
+                if (usable(mr)) {
+                    out.add(mr);
+                }
+            }
+        }
+
+        // 2. Compressed Matter Capsule mode
+        ItemStack capsule = com.sc.tileentity.TileEntityMachineSC.capsuleStack();
+        if (capsule != null) {
+            for (ItemStack sample : massSamples) {
+                int mass = com.sc.tileentity.TileEntityMachineSC.matterMass(sample);
+                if (mass <= 0) {
+                    continue;
+                }
+                int count = (perCap + mass - 1) / mass;
+                if (count > 64) {
+                    continue;
+                }
+                ItemStack in = sample.copy();
+                in.stackSize = count;
+                MachineRecipe mr = new MachineRecipe(MachineType.MATTER_COMPRESSOR, new ItemStack[]{in}, null, null,
+                        new ItemStack[]{capsule.copy()}, null, null, ticks, 0F);
+                if (usable(mr)) {
+                    out.add(mr);
+                }
+            }
+        }
+        cachedCompressor = Collections.unmodifiableList(out);
+        return cachedCompressor;
     }
 
     static boolean usable(MachineRecipe r) {

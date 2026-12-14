@@ -69,6 +69,9 @@ public class ClientProxySAAE extends CommonProxySAAE {
             return new com.saae.gui.GuiFactoryGatewaySA(p.inventory, (com.saae.tile.TileFactoryGatewaySA) te,
                     id == ModSAAE.GUI_GATEWAY_ORES);
         }
+        if (id == ModSAAE.GUI_GATEWAY_BRIDGE && te instanceof com.saae.tile.TileFactoryGatewaySA) {
+            return new com.saae.gui.GuiBridgeGatewaySA((com.saae.tile.TileFactoryGatewaySA) te);
+        }
         if (id >= ModSAAE.GUI_FLUID_TERMINAL && id < ModSAAE.GUI_FLUID_TERMINAL + 6 && te instanceof IPartHost) {
             IPart part = ((IPartHost) te).getPart(ForgeDirection.getOrientation(id - ModSAAE.GUI_FLUID_TERMINAL));
             if (part instanceof com.saae.part.PartFluidTerminalSA) {

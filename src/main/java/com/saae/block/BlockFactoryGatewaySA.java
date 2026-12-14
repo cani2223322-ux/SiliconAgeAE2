@@ -58,7 +58,9 @@ public class BlockFactoryGatewaySA extends BlockContainer {
         if (!w.isRemote) {
             TileEntity tile = w.getTileEntity(x, y, z);
             if (tile instanceof TileFactoryGatewaySA) {
-                int gui = ((TileFactoryGatewaySA) tile).hasOreFilterTarget() ? ModSAAE.GUI_GATEWAY_ORES : ModSAAE.GUI_GATEWAY;
+                TileFactoryGatewaySA gw = (TileFactoryGatewaySA) tile;
+                int gui = gw.hasOreFilterTarget() ? ModSAAE.GUI_GATEWAY_ORES
+                        : gw.hasBridgeTarget() ? ModSAAE.GUI_GATEWAY_BRIDGE : ModSAAE.GUI_GATEWAY;
                 p.openGui(SAAEMod.instance, gui, w, x, y, z);
             }
         }
