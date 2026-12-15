@@ -3,9 +3,27 @@
 Изменения, которые ещё не вышли в релизе, копятся в разделе «Не выпущено»; при следующем релизе он станет его описанием.
 Changes not yet released collect under "Unreleased"; at the next release it becomes its notes.
 
-## Не выпущено / Unreleased — 0.1.14
+## Не выпущено / Unreleased
 
-- Исправлен учёт при заполнении и опустошении баков SiliconAge через жидкостную шину хранения Extra Cells 2.
+—
+
+## 0.1.50-beta — 2026-12-15
+
+### Русский
+- **Первый публичный бета пре-релиз (`0.1.50-beta`).**
+- **32-канальный Улучшенный МЭ-умный кабель (0.1.22, 0.1.25–0.1.26, 0.1.49–0.1.50):** работа в общих кондуит-бандлах Silicon Age, прямое автоподключение и бесшовная отрисовка стыков к шинам и терминалам AE2/EC2; исправлен `StackOverflowError` при загрузке чанков со смежными кабелями; сохранение прав при `ME Security Terminal`.
+- **Улучшенный МЭ-интерфейс шаблонов и Кодировщик (0.1.21, 0.1.24, 0.1.26–0.1.27, 0.1.29, 0.1.35, 0.1.39, 0.1.46–0.1.47):** добавлен панельный вариант на кабель и обновлённые текстуры; поддержка плавилен, сторонних машин (вкл. AE2/AE2 Stuff), чисто жидкостных шаблонов, переключения OreDictionary в кодировщике и автокрафта Компрессора материи с автоматическим переключением режима (жидкость / капсулы); защита форм/инструментов от саморекурсии, игнор выключенных машин, автоперерегистрация шаблонов в `CraftingGrid` после рестарта мира.
+- **МЭ-шлюз и МЭ-мультиконтроллер (0.1.30–0.1.34, 0.1.36–0.1.37, 0.1.40–0.1.43, 0.1.46, 0.1.48):** поддержка Наземного и Космического моста; дроблёные и очищенные руды в фильтре руд; EUV-маска, подвоз готовых кристаллов (Die) и выгрузка микросхем/лома для заводов электроники; экспорт твёрдых побочек из химзаводов; универсальный переключатель автокрафта сырья/жидкостей/инструментов и эквиваленты OreDictionary; режим распределения «Равномерно / По очереди»; единицы mB/вёдра; защита от дублирования заказов в CPU AE2 (`CraftCheckSA`), автоотмена осиротевших заказов и кнопка отмены в мультиконтроллере; исправлена отвязка и повторная привязка после снятия шлюза.
+- **Новые терминалы, ячейки и инструменты:** панельный **МЭ-жидкостный терминал** с автокрафтом и инспектором (`0.1.15–0.1.18`), **МЭ-терминал интерфейсов** с отображением обычных AE2-интерфейсов (`0.1.23`, `0.1.26`), **МЭ-утилизатор жидкостей** до `200 B/s` (`0.1.19–0.1.20`, `0.1.41`), **МЭ-жидкостные ячейки** `256K / 1M / 4M / 16M` и `MONO 16K / 1M` (`0.1.38`, обновлённый крафт `16M` в `0.1.45`), **МЭ-квантовый мультитул** с зарядкой от брони/ранца IC2 (`0.1.28`, `0.1.44`).
+- **Extra Cells 2 (0.1.14):** исправлен учёт при заполнении и опустошении баков Silicon Age через жидкостную шину хранения EC2.
+
+### English
+- **First public beta pre-release (`0.1.50-beta`).**
+- **32-Channel Improved ME Smart Cable (0.1.22, 0.1.25–0.1.26, 0.1.49–0.1.50):** shared Silicon Age conduit bundles, direct auto-connection and seamless connector rendering to bare AE2/EC2 buses & terminals; fixed `StackOverflowError` on chunk reload with adjacent cables; preserved `ME Security Terminal` permissions.
+- **Improved ME Pattern Interface & Encoder (0.1.21, 0.1.24, 0.1.26–0.1.27, 0.1.29, 0.1.35, 0.1.39, 0.1.46–0.1.47):** cable-mounted flat panel variant and refreshed textures; smelter support, custom foreign-machine mode (incl. AE2 / AE2 Stuff), fluid-only patterns, OreDict input variant switcher with NBT memory, Matter Compressor autocrafting with automatic liquid/capsule mode switching; tool/mold recursion guards, disabled-machine skipping, automatic `CraftingGrid` pattern re-registration on world reload.
+- **ME Factory Gateway & ME Multicontroller (0.1.30–0.1.34, 0.1.36–0.1.37, 0.1.40–0.1.43, 0.1.46, 0.1.48):** Ground & Space Bridge support; crushed & purified ores in ore filter; EUV mask, ready Die feeding and chip/scrap export for electronics plants; solid by-product export from chemical plants; universal raw/fluid/tool autocraft toggle and OreDict equivalents; Even / Sequential scheduling; mB / Buckets toggle; duplicate AE2 CPU order fix (`CraftCheckSA`), orphaned-order auto-cancel and manual cancel button; fixed detaching and re-binding after breaking a linked gateway.
+- **New Terminals, Cells & Tools:** cable-mounted **ME Fluid Terminal** with autocrafting & inspector (`0.1.15–0.1.18`), **ME Improved Interface Terminal** showing vanilla AE2 interfaces too (`0.1.23`, `0.1.26`), **ME Disposal Tank** up to `200 B/s` (`0.1.19–0.1.20`, `0.1.41`), **ME Fluid Storage Cells** `256K / 1M / 4M / 16M` & `MONO 16K / 1M` (`0.1.38`, updated `16M` recipe in `0.1.45`), **ME Quantum Multitool** with IC2 armor/pack charging (`0.1.28`, `0.1.44`).
+- **Extra Cells 2 (0.1.14):** fixed fluid accounting when filling/draining Silicon Age tanks via EC2 fluid storage buses.
 
 ## 0.1.13
 

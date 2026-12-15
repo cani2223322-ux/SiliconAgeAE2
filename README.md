@@ -1,6 +1,6 @@
 # Silicon Age: AE2 + EC2 Compatibility
 
-![Minecraft 1.7.10](https://img.shields.io/badge/Minecraft-1.7.10-green) ![Forge 10.13.4.1614](https://img.shields.io/badge/Forge-10.13.4.1614-orange) ![Status: alpha](https://img.shields.io/badge/status-alpha-orange)
+![Minecraft 1.7.10](https://img.shields.io/badge/Minecraft-1.7.10-green) ![Forge 10.13.4.1614](https://img.shields.io/badge/Forge-10.13.4.1614-orange) ![Status: beta](https://img.shields.io/badge/status-beta-blue)
 
 **[Русский](#русский) | [English](#english)**
 
@@ -8,39 +8,45 @@
 
 ## Русский
 
-Аддон к моду [Silicon Age](https://github.com/cani2223322-ux/SiliconAge) для Minecraft 1.7.10: автокрафт Applied Energistics 2 для машин Silicon Age, которым нужны газы и жидкости.
+Аддон к моду [Silicon Age](https://github.com/cani2223322-ux/SiliconAge) для Minecraft 1.7.10: полная интеграция машин, многоблочных заводов, мостов, жидкостей и газов Silicon Age с Applied Energistics 2 и Extra Cells 2.
 
-Шаблон AE2 хранит только предметы, поэтому машину с водородом или аргоном через обычный МЭ-интерфейс не автоматизировать. Аддон добавляет:
+> **Бета-версия `0.1.50-beta` (первый публичный пре-релиз).**
 
-- **Шаблон с жидкостями** — предметы, газы и жидкости в точном количестве (mB) и результат.
-- **Кодировщик шаблонов с жидкостями** — выбираете машину Silicon Age и её рецепт, множитель (до ×16) — шаблон пишется сам. Инструменты (алмазная проволока, фотошаблон…) в шаблон не входят: они остаются в машине.
-- **Улучшенный МЭ-интерфейс шаблонов** — по заданию AE2 берёт газы и жидкости из жидкостного хранилища (Extra Cells 2) и отдаёт соседней машине вместе с предметами. Не хватает жидкости — задание ждёт, а в окне видно, чего нет.
+### Основные возможности
 
-Улучшенный МЭ-интерфейс сам забирает результаты своих заданий из машины.
+- **Шаблон с жидкостями и Кодировщик шаблонов с жидкостями** — запись рецептов машин Silicon Age (включая плавильни и Компрессор материи), кастомный режим для сторонних машин, переключение вариантов OreDictionary с памятью в NBT, множитель до `x16`, автоматическая поддержка рецептов только из жидкостей и страница NEI.
+- **Улучшенный МЭ-интерфейс шаблонов (блок и плоская панель на кабель)** — 36 слотов под шаблоны, точная подача предметов, газов и жидкостей из МЭ-сети, автосбор готовой продукции и побочек, автоматический контроль/дозаказ инструментов и форм (с защитой от рекурсии), повтор при браке, автопереключение режимов Компрессора материи (жидкость / капсулы) и автоперерегистрация шаблонов после перезагрузки мира.
+- **МЭ-шлюз завода и МЭ-мультиконтроллер** — интеграция всех заводов Silicon Age (переработка руд обычная и улучшенная с поддержкой дроблёных/очищенных руд, химия, электроника с EUV-масками и подвозом кристаллов) и **Наземного / Космического моста**. Полноэкранный интерфейс мультиконтроллера с группировкой по типам, переименованием, режимами распределения «Равномерно / По очереди», универсальным тумблером автокрафта сырья/жидкостей/инструментов, защитой от дублирования заказов в CPU AE2 и отменой зависших заказов.
+- **МЭ-жидкостный терминал и МЭ-терминал интерфейсов** — панельные терминалы на кабель: карточки жидкостей с автокрафтом и инспектором, единый терминал улучшенных и обычных интерфейсов AE2.
+- **МЭ-жидкостные ячейки хранения** — ёмкие ячейки `256K / 1M / 4M / 16M` и моноячейки `MONO 16K / 1M`.
+- **32-канальный Улучшенный МЭ-умный кабель** — укладывается в общие кондуит-бандлы Silicon Age, автоматически и бесшовно стыкуется напрямую с шинами, терминалами и панелями AE2/EC2 без `StackOverflowError` на рестарте чанков.
+- **МЭ-утилизатор жидкостей** — до `200 B/s`, лимит, кнопка запуска, построчный авторежим и вкладка в мультиконтроллере.
+- **МЭ-квантовый мультитул** — совмещает сетевой инструмент AE2 и квантовый ключ Silicon Age с зарядкой от IC2-брони/ранца.
+- **Совместимость с Extra Cells 2** — корректный учёт жидкостей при работе жидкостных шин хранения EC2 с баками Silicon Age.
 
-**МЭ-шлюз завода.** Поставьте его рядом с заводом и подключите к МЭ-сети. У обычного завода переработки положите образцы разрешённых руд в одну из 27 ячеек шлюза. ПКМ убирает образец. При пустом списке подвоз руды не работает, а готовое по-прежнему выгружается в МЭ. Улучшенный завод переработки и заводы электроники принимают МЭ-заказы на свои фиксированные изделия. Химические заводы по-прежнему принимают заказы на жидкости. Для жидкостей и сетевого подвоза жидких реагентов нужен Extra Cells 2.
+**Требования:** Minecraft 1.7.10, Forge 10.13.4.1614, [Silicon Age](https://github.com/cani2223322-ux/SiliconAge) (`0.2.7+`), Applied Energistics 2 (`rv3-beta-6`), Extra Cells 2 (для жидкостного хранения).
 
-**Нужно:** Silicon Age, Applied Energistics 2 rv3-beta-6, для хранения жидкостей — Extra Cells 2.
-
-> ⚠️ **Альфа-версия 0.1.7.**
+---
 
 ## English
 
-An addon to [Silicon Age](https://github.com/cani2223322-ux/SiliconAge) for Minecraft 1.7.10: Applied Energistics 2 autocrafting for Silicon Age machines that take gases and fluids.
+An addon for [Silicon Age](https://github.com/cani2223322-ux/SiliconAge) (Minecraft 1.7.10) providing deep Applied Energistics 2 and Extra Cells 2 integration for Silicon Age machines, multiblock plants, bridges, gases, and fluids.
 
-- **Fluid Pattern** — items, gases and fluids in exact mB, and the result.
-- **Fluid Pattern Encoder** — pick a Silicon Age machine and its recipe, a multiplier (up to ×16), and the pattern is written. Tools (diamond wire, photomask…) are not in the pattern: they stay in the machine.
-- **Improved ME Pattern Interface** — on an AE2 job it takes the gases and fluids from the fluid storage (Extra Cells 2) and hands them to the machine next to it with the items. While a fluid is short the job waits, and the screen shows what is missing.
+> **Beta `0.1.50-beta` (first public pre-release).**
 
-**Requires:** Silicon Age, Applied Energistics 2 rv3-beta-6, Extra Cells 2 for fluid storage.
+### Key Features
 
-**ME Factory Gateway.** Place it next to a plant and connect it to ME. On the ordinary ore processing plant, put ore samples into the gateway's filter slots to allow them; right-click to clear a slot. An empty list stops ore deliveries, while outputs still enter ME. The improved ore processing plant and both electronics plants offer ME orders for their fixed products. The chemical plants still take fluid orders. Extra Cells 2 is required for fluid storage and feeding fluids from ME.
+- **Fluid Pattern & Fluid Pattern Encoder** — encodes Silicon Age machine recipes (including smelters and the Matter Compressor), custom foreign-machine mode, OreDictionary variant switcher with NBT memory, up to `x16` multiplier, fluid-only pattern support, and NEI integration.
+- **Improved ME Pattern Interface (block & cable panel)** — 36 pattern slots, exact item + gas/fluid delivery from ME storage, automatic output and by-product collection, tool/mold monitoring & autocrafting with recursion protection, defect retry, automatic Matter Compressor mode switching (liquid/capsules), and automatic pattern re-registration on world reload.
+- **ME Factory Gateway & ME Multicontroller** — full support for all Silicon Age plants (ordinary & improved ore processing including crushed/purified ores, chemical plants, electronics plants with EUV masks & die feeding) plus **Ground / Space Bridges**. Full-screen grouped UI, factory renaming, Even / Sequential scheduling, universal raw/fluid/tool autocraft toggle, AE2 CPU duplicate-order protection, and orphaned-order cancellation.
+- **ME Fluid Terminal & Improved Interface Terminal** — cable-mounted terminals for fluid inspection/autocrafting and unified pattern interface management (both SiliconAgeAE2 and vanilla AE2 interfaces).
+- **High-Capacity ME Fluid Storage Cells** — `256K / 1M / 4M / 16M` cells and `MONO 16K / 1M` single-fluid cells.
+- **32-Channel Improved ME Smart Cable** — fits inside shared Silicon Age conduit bundles and connects seamlessly to bare AE2/EC2 buses and terminals with restart-safe chunk loading.
+- **ME Disposal Tank** — up to `200 B/s` fluid disposal with draft limits, Start button, per-row Auto mode, and multicontroller tab.
+- **ME Quantum Multitool** — combines the AE2 Network Tool and Silicon Age Quantum Wrench with IC2 armor/pack charging support.
+- **Extra Cells 2 Storage Bus Fix** — accurate fluid accounting on Silicon Age tanks via EC2 fluid storage buses.
 
-## МЭ-мультиконтроллер заводов
-
-Подключите мультиконтроллер и шлюзы улучшенных заводов к одной МЭ-сети. Возьмите карту памяти AE2, нажмите Shift + ПКМ по мультиконтроллеру и затем ПКМ по каждому шлюзу. Во вкладке «Заказы» задайте общий запас в строке изделия. Shift меняет его с шагом 10. Во вкладке «Заводы» выберите шлюз, чтобы увидеть доступные линии и причины остановки.
-
-После разрыва сети завод хранит номер партии и готовые слитки до восстановления связи. После объединения двух сетей откройте нужный основной контроллер, выберите целевые запасы и подтвердите объединение. Для работы групп требуется ядро SiliconAge с учётом партий.
+**Requirements:** Minecraft 1.7.10, Forge 10.13.4.1614, [Silicon Age](https://github.com/cani2223322-ux/SiliconAge) (`0.2.7+`), Applied Energistics 2 (`rv3-beta-6`), Extra Cells 2 (for fluid storage).
 
 ## License
 
