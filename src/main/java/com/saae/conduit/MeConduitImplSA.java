@@ -508,6 +508,64 @@ public final class MeConduitImplSA extends MeConduitBridgeSC {
         return type != null && type != AECableType.NONE;
     }
 
+    /**
+     * For a "bare" part host (cable bus without a central AE2 cable) we have to draw the connection
+     * ourselves. The returned array holds, per side ordinal, how far (in 1/16 block units) the arm has
+     * to reach into the neighbour block so that it visually touches the part mounted on that side.
+     * Returns null when the neighbour is not a bare host of a matching colour (no custom rendering).
+     */
+    @Override
+    public int[] barePartExtents(TileEntityConduitBundleSC bundle, TileEntity other, ForgeDirection dir, int color) {
+        if (!(other instanceof IPartHost) || dir == null) {
+            return null;
+        }
+        IPartHost ph = (IPartHost) other;
+        AEColor hostColor;
+        try {
+            hostColor = ph.getColor();
+        } catch (Throwable ignored) {
+            hostColor = null;
+        }
+        if (hostColor == null || !aeColorOf(color).matches(hostColor)) {
+            return null;
+        }
+        ForgeDirection opp = dir.getOpposite();
+        if (!hasBareParts(ph, opp)) {
+            return null;
+        }
+        int[] ext = new int[6];
+        boolean any = false;
+        for (ForgeDirection s : ForgeDirection.VALID_DIRECTIONS) {
+            if (s == opp) {
+                continue;
+            }
+            IPart p;
+            try {
+                p = ph.getPart(s);
+            } catch (Throwable ignored) {
+                p = null;
+            }
+            if (p == null) {
+                continue;
+            }
+            int d = 5;
+            try {
+                d = p.cableConnectionRenderTo();
+            } catch (Throwable ignored) {
+                d = 5;
+            }
+            if (d < 1) {
+                d = 1;
+            }
+            if (d > 8) {
+                d = 8;
+            }
+            ext[s.ordinal()] = d;
+            any = true;
+        }
+        return any ? ext : null;
+    }
+
     @Override
     public Object gridNode(Object handle, ForgeDirection dir) {
         return handle instanceof NodeHandle ? ((NodeHandle) handle).node : null;
